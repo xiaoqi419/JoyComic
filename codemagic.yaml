@@ -69,4 +69,4 @@ workflows:
     publishing:
       email:
         recipients:
-          - builder@example.com
+          - pekilovex@gmail.com
