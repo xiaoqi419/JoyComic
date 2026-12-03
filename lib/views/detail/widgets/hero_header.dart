@@ -1,11 +1,14 @@
 /// Immersive cover header with backdrop, content-surface seam, and floating cover.
 library;
 
+import 'dart:ui';
+
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../../theme/app_gradients.dart';
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
 import '../../common/widgets/comic_cover.dart';
@@ -88,7 +91,7 @@ class HeroHeader extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: context.pageBackground,
                           borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(28),
+                            top: Radius.circular(AppRadius.sheet),
                           ),
                         ),
                       ),
@@ -102,6 +105,7 @@ class HeroHeader extends StatelessWidget {
                         child: ComicCover(
                           url: frontCover,
                           width: geometry.coverWidth,
+                          radius: AppRadius.lg,
                           headers: coverHeaders,
                         ),
                       ),
@@ -194,18 +198,21 @@ class _HeroBackdrop extends StatelessWidget {
           bottom: -overscan,
           child: Transform.translate(
             offset: Offset(0, parallaxY),
-            child: CachedNetworkImage(
-              imageUrl: imageUrl ?? '',
-              httpHeaders: headers?.cast<String, String>(),
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-              placeholder: (_, __) => ColoredBox(
-                color: context.elevatedSurfaceColor,
-                child: const SizedBox.expand(),
-              ),
-              errorBuilder: (_, __, ___) => ColoredBox(
-                color: context.elevatedSurfaceColor,
-                child: const Center(child: Icon(Icons.menu_book_rounded)),
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: CachedNetworkImage(
+                imageUrl: imageUrl ?? '',
+                httpHeaders: headers?.cast<String, String>(),
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                placeholder: (_, __) => ColoredBox(
+                  color: context.elevatedSurfaceColor,
+                  child: const SizedBox.expand(),
+                ),
+                errorBuilder: (_, __, ___) => ColoredBox(
+                  color: context.elevatedSurfaceColor,
+                  child: const Center(child: Icon(Icons.menu_book_rounded)),
+                ),
               ),
             ),
           ),

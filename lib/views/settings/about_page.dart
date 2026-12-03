@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../foundation/app_package_info.dart';
+import '../../foundation/app_update_checker.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 
@@ -16,10 +17,12 @@ class AboutPage extends StatefulWidget {
     super.key,
     this.launchUrl = _launchExternal,
     this.packageInfoLoader = loadAppPackageInfo,
+    this.updateChecker = AppUpdateChecker.checkForUpdate,
   });
 
   final Future<bool> Function(Uri) launchUrl;
   final AppPackageInfoLoader packageInfoLoader;
+  final AppUpdateCheckFn updateChecker;
 
   static Future<bool> _launchExternal(Uri uri) =>
       launcher.launchUrl(uri, mode: launcher.LaunchMode.externalApplication);
@@ -30,6 +33,7 @@ class AboutPage extends StatefulWidget {
 
 class _AboutPageState extends State<AboutPage> {
   late Future<AppPackageInfo> _packageInfo;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -45,6 +49,38 @@ class _AboutPageState extends State<AboutPage> {
     }
   }
 
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await widget.updateChecker();
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      if (result.hasUpdate) {
+        await showUpdateDialog(context, result, launchUrl: widget.launchUrl);
+        return;
+      }
+      if (result.hasError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('检查更新失败，可前往 GitHub 查看'),
+            action: SnackBarAction(
+              label: '打开 GitHub',
+              onPressed: () =>
+                  widget.launchUrl(Uri.parse(joyComicReleasesUrl)),
+            ),
+          ),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('当前已是最新版本 (${result.currentVersion})')),
+      );
+    } finally {
+      if (mounted && _checkingUpdate) setState(() => _checkingUpdate = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<AppPackageInfo>(
@@ -54,6 +90,8 @@ class _AboutPageState extends State<AboutPage> {
         return _AboutContent(
           info: info,
           loading: snapshot.connectionState != ConnectionState.done,
+          checkingUpdate: _checkingUpdate,
+          onCheckUpdate: _checkForUpdate,
           launchUrl: widget.launchUrl,
         );
       },
@@ -65,11 +103,15 @@ class _AboutContent extends StatelessWidget {
   const _AboutContent({
     required this.info,
     required this.loading,
+    required this.checkingUpdate,
+    required this.onCheckUpdate,
     required this.launchUrl,
   });
 
   final AppPackageInfo info;
   final bool loading;
+  final bool checkingUpdate;
+  final VoidCallback onCheckUpdate;
   final Future<bool> Function(Uri) launchUrl;
 
   @override
@@ -165,6 +207,23 @@ class _AboutContent extends StatelessWidget {
                   title: const Text('诊断日志'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push('/logs'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.system_update_rounded,
+                    color: scheme.primary,
+                  ),
+                  title: const Text('检查更新'),
+                  trailing: checkingUpdate
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.chevron_right_rounded),
+                  onTap: checkingUpdate ? null : onCheckUpdate,
                 ),
               ],
             ),

@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
+import '../../../theme/app_gradients.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
 
@@ -97,16 +98,7 @@ class _SynopsisBlockState extends State<SynopsisBlock> {
                 bottom: 0,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: <Color>[
-                        surface.withValues(alpha: 0),
-                        surface.withValues(alpha: 0.92),
-                        surface,
-                      ],
-                      stops: const <double>[0, 0.35, 0.55],
-                    ),
+                    gradient: AppGradients.horizontalFade(surface),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.only(left: 20),

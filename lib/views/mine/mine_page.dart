@@ -13,7 +13,9 @@ import '../../foundation/download_manager.dart';
 import '../../foundation/download_task.dart';
 import '../../foundation/log.dart';
 import '../../theme/app_radius.dart';
+import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 import '../common/source_account_profile.dart';
 import '../common/source_account_sheet.dart';
 
@@ -107,9 +109,19 @@ class _MinePageState extends State<MinePage> {
     return Scaffold(
       backgroundColor: context.pageBackground,
       body: SafeArea(
+        bottom: false,
         child: ListView(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.sm,
+              ),
+              child: Text('我的', style: AppTypography.largeTitle(context)),
+            ),
             if (accountSources.isEmpty)
               _NoSourceCard(onTap: () => _open('/settings/sources'))
             else
@@ -132,7 +144,12 @@ class _MinePageState extends State<MinePage> {
                   ),
                 ),
             const SizedBox(height: AppSpacing.xs),
-            _StatsRow(stats: _stats),
+            _StatsRow(
+              stats: _stats,
+              onFavoritesTap: () => _open('/favorites'),
+              onHistoryTap: () => _open('/history'),
+              onDownloadsTap: () => _open('/download'),
+            ),
             const SizedBox(height: AppSpacing.lg),
             _MenuGroup(
               title: '内容管理',
@@ -180,7 +197,7 @@ class _MinePageState extends State<MinePage> {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.xxl),
+            const SizedBox(height: AppSpacing.xl),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Center(
@@ -203,6 +220,7 @@ class _MinePageState extends State<MinePage> {
                 ),
               ),
             ),
+            SizedBox(height: floatingTabBarBottomInset(context, extraSpacing: 76)),
           ],
         ),
       ),
@@ -316,89 +334,119 @@ class _AccountContainer extends StatelessWidget {
   final String subtitle;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Container(
-      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.surfaceColor,
-        borderRadius: AppRadius.brLg,
-        border: Border.all(color: context.borderColor),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+    child: Material(
+      color: context.surfaceColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.brCard,
+        side: BorderSide(color: context.hairlineBorderColor),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: context.colorScheme.primaryContainer,
-              border: Border.all(color: context.borderColor, width: 2),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: avatar,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: context.primaryTextColor,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: context.colorScheme.primaryContainer,
+                  border: Border.all(
+                    color: context.hairlineBorderColor,
+                    width: 1.5,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: context.tertiaryTextColor,
-                  ),
+                clipBehavior: Clip.antiAlias,
+                child: avatar,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.section(
+                        context,
+                      ).copyWith(fontSize: 17.5),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.subtitle(
+                        context,
+                      ).copyWith(fontSize: 12.5),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: context.tertiaryTextColor,
+              ),
+            ],
           ),
-          Icon(Icons.chevron_right_rounded, color: context.tertiaryTextColor),
-        ],
+        ),
       ),
     ),
   );
 }
 
 class _StatsRow extends StatelessWidget {
-  const _StatsRow({required this.stats});
+  const _StatsRow({
+    required this.stats,
+    required this.onFavoritesTap,
+    required this.onHistoryTap,
+    required this.onDownloadsTap,
+  });
+
   final MineStats stats;
+  final VoidCallback onFavoritesTap;
+  final VoidCallback onHistoryTap;
+  final VoidCallback onDownloadsTap;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-    child: Row(
-      children: [
-        _StatCell(
-          textKey: const Key('mine-stat-favorites'),
-          count: stats.favorites,
-          label: '收藏',
-        ),
-        _StatCell(
-          textKey: const Key('mine-stat-history'),
-          count: stats.history,
-          label: '历史',
-        ),
-        _StatCell(
-          textKey: const Key('mine-stat-downloads'),
-          count: stats.downloads,
-          label: '下载',
-        ),
-      ],
+    child: Material(
+      color: context.surfaceColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.brCard,
+        side: BorderSide(color: context.hairlineBorderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          _StatCell(
+            textKey: const Key('mine-stat-favorites'),
+            count: stats.favorites,
+            label: '收藏',
+            onTap: onFavoritesTap,
+          ),
+          Container(width: 1, height: 28, color: context.dividerColor),
+          _StatCell(
+            textKey: const Key('mine-stat-history'),
+            count: stats.history,
+            label: '历史',
+            onTap: onHistoryTap,
+          ),
+          Container(width: 1, height: 28, color: context.dividerColor),
+          _StatCell(
+            textKey: const Key('mine-stat-downloads'),
+            count: stats.downloads,
+            label: '下载',
+            onTap: onDownloadsTap,
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -408,38 +456,36 @@ class _StatCell extends StatelessWidget {
     required this.textKey,
     required this.count,
     required this.label,
+    required this.onTap,
   });
   final Key textKey;
   final int count;
   final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Expanded(
-    child: Container(
-      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-      decoration: BoxDecoration(
-        color: context.surfaceColor,
-        borderRadius: AppRadius.brMd,
-        border: Border.all(color: context.borderColor),
-      ),
-      child: Column(
-        children: [
-          Text(
-            '$count',
-            key: textKey,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: context.primaryTextColor,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+        child: Column(
+          children: [
+            Text(
+              '$count',
+              key: textKey,
+              style: AppTypography.statValue(context),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(fontSize: 11, color: context.tertiaryTextColor),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: context.tertiaryTextColor,
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -455,32 +501,28 @@ class _MenuGroup extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        child: Text(
-          title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: context.tertiaryTextColor,
-          ),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md + 4),
+        child: Text(title, style: AppTypography.eyebrow(context)),
       ),
       const SizedBox(height: AppSpacing.xs),
-      Container(
-        margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        decoration: BoxDecoration(
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        child: Material(
           color: context.surfaceColor,
-          borderRadius: AppRadius.brLg,
-          border: Border.all(color: context.borderColor),
-        ),
-        child: Column(
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              items[i],
-              if (i != items.length - 1)
-                Divider(height: 1, indent: 56, color: context.dividerColor),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.brCard,
+            side: BorderSide(color: context.hairlineBorderColor),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                items[i],
+                if (i != items.length - 1)
+                  Divider(height: 1, indent: 60, color: context.dividerColor),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     ],
@@ -500,16 +542,23 @@ class _MenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
-    borderRadius: BorderRadius.circular(12),
     child: Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm + 2,
+        vertical: AppSpacing.sm,
       ),
       child: Row(
         children: [
-          Icon(icon, size: 22, color: context.colorScheme.primary),
-          const SizedBox(width: AppSpacing.md),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: context.colorScheme.primaryContainer,
+              borderRadius: AppRadius.brSm,
+            ),
+            child: Icon(icon, size: 18, color: context.colorScheme.primary),
+          ),
+          const SizedBox(width: AppSpacing.sm + 2),
           Expanded(
             child: Text(
               label,

@@ -11,7 +11,10 @@ import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
 import '../../network/res.dart';
+import '../../theme/app_radius.dart';
+import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/empty_state.dart';
@@ -161,6 +164,7 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       backgroundColor: context.pageBackground,
       body: SafeArea(
+        bottom: false,
         child: RefreshIndicator(
           color: context.colorScheme.primary,
           onRefresh: _loadHome,
@@ -168,7 +172,7 @@ class _HomePageState extends State<HomePage> {
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               const SliverToBoxAdapter(child: _TopBar()),
-              const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.sm)),
+              const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xs)),
               SliverToBoxAdapter(
                 child: HomeToolBar(entries: HomeToolBar.defaults(context)),
               ),
@@ -263,6 +267,9 @@ class _HomePageState extends State<HomePage> {
                       onAction: _loadHome,
                     ),
                   ),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: floatingTabBarBottomInset(context)),
+                ),
               ],
             ],
           ),
@@ -326,8 +333,8 @@ class _SourceErrors extends StatelessWidget {
               ),
               decoration: BoxDecoration(
                 color: context.surfaceColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: context.borderColor),
+                borderRadius: AppRadius.brCard,
+                border: Border.all(color: context.hairlineBorderColor),
               ),
               child: Row(
                 children: [
@@ -376,38 +383,22 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.xs,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text('双源漫画画廊', style: AppTypography.eyebrow(context)),
+          const SizedBox(height: 2),
           Text(
             'JoyComic',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              color: context.colorScheme.primary,
-            ),
-          ),
-          const Spacer(),
-          InkWell(
-            onTap: () => context.push('/search'),
-            borderRadius: BorderRadius.circular(24),
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: context.surfaceColor,
-                shape: BoxShape.circle,
-                border: Border.all(color: context.borderColor),
-              ),
-              child: Icon(
-                Icons.search,
-                color: context.primaryTextColor,
-                size: 22,
-              ),
-            ),
+            style: AppTypography.largeTitle(
+              context,
+            ).copyWith(color: context.colorScheme.primary),
           ),
         ],
       ),

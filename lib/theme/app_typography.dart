@@ -27,11 +27,33 @@ class AppTypography {
     color: color ?? context.primaryTextColor,
   );
 
+  static TextStyle largeTitle(BuildContext context) => _style(
+    context,
+    size: 30,
+    weight: FontWeight.w800,
+    height: 1.18,
+    letterSpacing: -0.4,
+  );
+
   static TextStyle hero(BuildContext context) =>
       _style(context, size: 22, weight: FontWeight.w700, height: 1.25);
 
+  static TextStyle navTitle(BuildContext context) =>
+      _style(context, size: 17, weight: FontWeight.w700, height: 1.2);
+
   static TextStyle section(BuildContext context) =>
-      _style(context, size: 18, weight: FontWeight.w700, height: 1.3);
+      _style(context, size: 19, weight: FontWeight.w700, height: 1.28);
+
+  static TextStyle eyebrow(BuildContext context) => _style(
+    context,
+    size: 11,
+    weight: FontWeight.w700,
+    letterSpacing: 0.5,
+    color: context.tertiaryTextColor,
+  );
+
+  static TextStyle statValue(BuildContext context) =>
+      _style(context, size: 22, weight: FontWeight.w800, height: 1.1);
 
   static TextStyle sectionAction(BuildContext context) => _style(
     context,
@@ -44,7 +66,7 @@ class AppTypography {
     context,
     size: 15,
     weight: FontWeight.w400,
-    height: 1.6,
+    height: 1.65,
     color: context.secondaryTextColor,
   );
 
@@ -89,7 +111,7 @@ class AppTypography {
       _style(context, size: 14, weight: FontWeight.w600);
 
   static TextStyle cardTitle(BuildContext context) =>
-      _style(context, size: 14, weight: FontWeight.w600, height: 1.35);
+      _style(context, size: 13.5, weight: FontWeight.w600, height: 1.32);
 
   static TextStyle cardMeta(BuildContext context) => _style(
     context,

@@ -26,13 +26,14 @@ class DetailActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pillRadius = AppRadius.pill(52);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       child: Row(
         children: [
           Expanded(
             child: SizedBox(
-              height: 48,
+              height: 52,
               child: OutlinedButton.icon(
                 key: const ValueKey('detail-favorite-button'),
                 onPressed: onFavorite,
@@ -43,10 +44,12 @@ class DetailActions extends StatelessWidget {
                   backgroundColor: isFavorite
                       ? context.colorScheme.primaryContainer
                       : context.surfaceColor,
-                  side: BorderSide(color: context.borderColor),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AppRadius.brLg,
+                  side: BorderSide(
+                    color: isFavorite
+                        ? context.colorScheme.primary.withValues(alpha: 0.35)
+                        : context.hairlineBorderColor,
                   ),
+                  shape: RoundedRectangleBorder(borderRadius: pillRadius),
                 ),
                 icon: Icon(
                   isFavorite
@@ -65,14 +68,12 @@ class DetailActions extends StatelessWidget {
           Expanded(
             flex: 2,
             child: SizedBox(
-              height: 48,
+              height: 52,
               child: FilledButton.icon(
                 key: const ValueKey('detail-read-button'),
                 onPressed: canRead ? onRead : null,
                 style: FilledButton.styleFrom(
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AppRadius.brLg,
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: pillRadius),
                 ),
                 icon: const Icon(Icons.menu_book_rounded, size: 20),
                 label: Text(readLabel),

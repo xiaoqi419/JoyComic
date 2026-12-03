@@ -46,10 +46,15 @@ class RecommendationCarousel extends StatelessWidget {
                 InkWell(
                   onTap: onRefresh,
                   borderRadius: BorderRadius.circular(20),
-                  child: Padding(
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.semanticColors.surfaceMuted,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: context.hairlineBorderColor),
                     ),
                     child: Row(
                       children: [
@@ -57,10 +62,10 @@ class RecommendationCarousel extends StatelessWidget {
                           '换一换',
                           style: AppTypography.sectionAction(
                             context,
-                          ).copyWith(color: accent),
+                          ).copyWith(color: accent, fontSize: 12.5),
                         ),
-                        const SizedBox(width: 2),
-                        Icon(Icons.refresh_rounded, size: 16, color: accent),
+                        const SizedBox(width: 3),
+                        Icon(Icons.refresh_rounded, size: 15, color: accent),
                       ],
                     ),
                   ),

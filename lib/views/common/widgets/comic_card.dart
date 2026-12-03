@@ -1,9 +1,9 @@
-/// 通用漫画卡片组件，双形态复用：
+/// 通用漫画卡片组件，三形态复用：
 /// - [ComicCard.poster]：竖版海报 3:4，列表页网格 + 详情页相关推荐横滑用
 /// - [ComicCard.horizontal]：横向卡片（封面 + 标题 + 元数据），首页/探索横滑用
+/// - [ComicCard.grid]：带角标的网格卡（章节卡 / 收藏卡等扩展用）
 ///
-/// 文字统一用 [AppTypography]，卡片用 [context.surfaceColor] 暖紫黑面 +
-/// [AppShadows.card] 下沉暗影，整体深色基调一致。
+/// 文字统一用 [AppTypography]，遵循 iOS 26 原生画廊的极细发丝边框与中性浮影。
 library;
 
 import 'package:flutter/material.dart';
@@ -248,13 +248,13 @@ class _Horizontal extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: AppRadius.brMd,
+      borderRadius: AppRadius.brCard,
       child: Container(
         width: width,
         decoration: BoxDecoration(
           color: context.surfaceColor,
-          borderRadius: AppRadius.brMd,
-          border: Border.all(color: context.borderColor),
+          borderRadius: AppRadius.brCard,
+          border: Border.all(color: context.hairlineBorderColor),
           boxShadow: AppShadows.card,
         ),
         clipBehavior: Clip.antiAlias,
@@ -397,7 +397,7 @@ class _Grid extends StatelessWidget {
   }
 }
 
-/// 源标识徽标（左上角小标签）。
+/// 源标识徽标（左上角半透明微胶囊）。
 class _SourceBadge extends StatelessWidget {
   const _SourceBadge({required this.sourceKey});
   final String sourceKey;
@@ -408,19 +408,18 @@ class _SourceBadge extends StatelessWidget {
         ? 'JM'
         : (sourceKey == 'picacg' ? 'Pica' : sourceKey.toUpperCase());
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: context.elevatedSurfaceColor,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: context.borderColor),
+        color: context.semanticColors.imageScrimSoft,
+        borderRadius: AppRadius.pill(16),
       ),
       child: Text(
         label,
         style: TextStyle(
-          color: context.secondaryTextColor,
+          color: context.onImageColor,
           fontSize: 9,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.5,
+          letterSpacing: 0.4,
         ),
       ),
     );

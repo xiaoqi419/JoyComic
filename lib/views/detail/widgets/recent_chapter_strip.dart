@@ -144,8 +144,8 @@ class _RecentChapterCard extends StatelessWidget {
       child: Material(
         color: context.surfaceColor,
         shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.brMd,
-          side: BorderSide(color: context.borderColor),
+          borderRadius: AppRadius.brCard,
+          side: BorderSide(color: context.hairlineBorderColor),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

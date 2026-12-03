@@ -49,7 +49,7 @@ class HomeToolBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 92,
+      height: 94,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -85,18 +85,18 @@ class _ToolItem extends StatelessWidget {
       onTap: entry.onTap,
       borderRadius: AppRadius.brLg,
       child: SizedBox(
-        width: 64,
+        width: 66,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               key: Key('home-tool-icon-${entry.label}'),
-              width: 48,
-              height: 48,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
                 color: context.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: context.borderColor),
+                borderRadius: AppRadius.brLg,
+                border: Border.all(color: context.hairlineBorderColor),
               ),
               child: Icon(
                 entry.icon,
@@ -110,8 +110,8 @@ class _ToolItem extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
                 color: context.secondaryTextColor,
               ),
             ),

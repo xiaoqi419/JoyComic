@@ -16,10 +16,12 @@ library;
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../comic_source/comic_source.dart';
 import '../../foundation/app_data.dart';
 import '../../foundation/app_package_info.dart';
+import '../../foundation/app_update_checker.dart';
 import '../../foundation/cache_manager.dart';
 import '../../foundation/download_manager.dart';
 import '../../foundation/reader_config.dart';
@@ -36,11 +38,18 @@ class SettingsPage extends StatefulWidget {
     this.cacheManager,
     this.webDavConfigStore,
     this.packageInfoLoader = loadAppPackageInfo,
+    this.updateChecker = AppUpdateChecker.checkForUpdate,
+    this.launchUrl = _launchExternal,
   });
 
   final CacheManager? cacheManager;
   final WebDavConfigStore? webDavConfigStore;
   final AppPackageInfoLoader packageInfoLoader;
+  final AppUpdateCheckFn updateChecker;
+  final ExternalUrlLauncher launchUrl;
+
+  static Future<bool> _launchExternal(Uri uri) =>
+      launcher.launchUrl(uri, mode: launcher.LaunchMode.externalApplication);
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -53,6 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
   CacheSize? _cacheSize;
   String _webDavStatus = '读取中…';
   bool _loadingCache = false;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -196,6 +206,38 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _openSourceManager() async {
     await context.push('/settings/sources');
     if (mounted) setState(() {});
+  }
+
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await widget.updateChecker();
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      if (result.hasUpdate) {
+        await showUpdateDialog(context, result, launchUrl: widget.launchUrl);
+        return;
+      }
+      if (result.hasError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('检查更新失败，可前往 GitHub 查看'),
+            action: SnackBarAction(
+              label: '打开 GitHub',
+              onPressed: () =>
+                  widget.launchUrl(Uri.parse(joyComicReleasesUrl)),
+            ),
+          ),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('当前已是最新版本 (${result.currentVersion})')),
+      );
+    } finally {
+      if (mounted && _checkingUpdate) setState(() => _checkingUpdate = false);
+    }
   }
 
   Future<void> _openAccount(
@@ -346,6 +388,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       value: snapshot.connectionState == ConnectionState.done
                           ? info.version
                           : '读取中…',
+                      loading: _checkingUpdate,
+                      onTap: _checkingUpdate ? null : _checkForUpdate,
                     );
                   },
                 ),

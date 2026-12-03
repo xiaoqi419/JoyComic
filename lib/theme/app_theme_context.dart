@@ -24,6 +24,10 @@ extension AppThemeContext on BuildContext {
       colorScheme.onSurfaceVariant.withValues(alpha: 0.72);
   Color get disabledTextColor => colorScheme.onSurface.withValues(alpha: 0.38);
   Color get borderColor => colorScheme.outlineVariant;
+  Color get hairlineBorderColor => semanticColors.hairlineBorder;
+  Color get glassSurfaceColor => semanticColors.glassSurface;
+  Color get glassBorderColor => semanticColors.glassBorder;
+  Color get glassHighlightColor => semanticColors.glassHighlight;
   Color get dividerColor => appTheme.dividerColor;
   Color get successColor => semanticColors.success;
   Color get warningColor => semanticColors.warning;

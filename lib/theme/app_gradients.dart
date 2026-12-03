@@ -47,4 +47,15 @@ class AppGradients {
     colors: [colors.shimmerBase, colors.shimmerHighlight, colors.shimmerBase],
     stops: const [0.1, 0.5, 0.9],
   );
+
+  static LinearGradient horizontalFade(Color surface) => LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: <Color>[
+      surface.withValues(alpha: 0),
+      surface.withValues(alpha: 0.92),
+      surface,
+    ],
+    stops: const <double>[0, 0.35, 0.55],
+  );
 }

@@ -22,7 +22,7 @@ class ComicCover extends StatelessWidget {
     required this.url,
     required this.width,
     this.aspectRatio = _kPortrait,
-    this.radius = AppRadius.xl,
+    this.radius = AppRadius.cover,
     this.elevation = true,
     this.border = true,
     this.fit = BoxFit.cover,
@@ -61,7 +61,7 @@ class ComicCover extends StatelessWidget {
           decoration: BoxDecoration(
             color: context.elevatedSurfaceColor,
             border: border
-                ? Border.all(color: context.borderColor, width: 0.8)
+                ? Border.all(color: context.hairlineBorderColor, width: 0.75)
                 : null,
           ),
           child: _image(height),

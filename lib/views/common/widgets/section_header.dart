@@ -11,6 +11,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
 
@@ -35,40 +36,64 @@ class SectionHeader extends StatelessWidget {
     return Padding(
       padding:
           padding ??
-          const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.xs,
+          const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            AppSpacing.xs,
           ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(title, style: AppTypography.section(context)),
-          if (subtitle != null) ...[
-            const SizedBox(width: AppSpacing.xs),
-            Text(subtitle!, style: AppTypography.subtitle(context)),
-          ],
-          const Spacer(),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.section(context),
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(subtitle!, style: AppTypography.subtitle(context)),
+                ],
+              ],
+            ),
+          ),
           if (actionLabel != null)
             InkWell(
               onTap: onAction,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
+              borderRadius: AppRadius.pill(28),
+              child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xxs,
-                  vertical: AppSpacing.xxs,
+                  horizontal: AppSpacing.sm,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: context.semanticColors.surfaceMuted,
+                  borderRadius: AppRadius.pill(28),
+                  border: Border.all(color: context.hairlineBorderColor),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       actionLabel!,
-                      style: AppTypography.sectionAction(context),
+                      style: AppTypography.sectionAction(context).copyWith(
+                        color: context.colorScheme.primary,
+                        fontSize: 12.5,
+                      ),
                     ),
+                    const SizedBox(width: 2),
                     Icon(
                       Icons.chevron_right_rounded,
-                      size: 18,
-                      color: context.tertiaryTextColor,
+                      size: 16,
+                      color: context.colorScheme.primary,
                     ),
                   ],
                 ),

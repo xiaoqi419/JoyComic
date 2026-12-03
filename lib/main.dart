@@ -1,3 +1,4 @@
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -54,6 +55,7 @@ Future<void> main() async {
 
 final appRouter = GoRouter(
   initialLocation: '/',
+  observers: [CNTabBarRouteObserver()],
   routes: [
     GoRoute(path: '/', builder: (context, state) => const MainScaffold()),
     GoRoute(

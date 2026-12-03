@@ -38,9 +38,9 @@ class EmptyState extends StatelessWidget {
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                color: context.surfaceColor,
+                color: context.semanticColors.surfaceMuted,
                 shape: BoxShape.circle,
-                border: Border.all(color: context.borderColor),
+                border: Border.all(color: context.hairlineBorderColor),
               ),
               child: Icon(icon, size: 32, color: context.tertiaryTextColor),
             ),
@@ -64,9 +64,10 @@ class EmptyState extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: context.colorScheme.primary,
                   foregroundColor: context.colorScheme.onPrimary,
+                  shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
-                    vertical: 10,
+                    vertical: 12,
                   ),
                 ),
                 child: Text(actionLabel!),

@@ -42,55 +42,64 @@ class DetailMetadata extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final metrics = <({IconData icon, String label, String value})>[
-                if (viewCount != null)
-                  (
-                    icon: Icons.visibility_outlined,
-                    label: '阅读',
-                    value: _formatCount(viewCount),
-                  ),
-                if (likeCount != null)
-                  (
-                    icon: Icons.favorite_border_rounded,
-                    label: '喜欢',
-                    value: _formatCount(likeCount),
-                  ),
-                if (commentCount != null)
-                  (
-                    icon: Icons.chat_bubble_outline_rounded,
-                    label: '评论',
-                    value: _formatCount(commentCount),
-                  ),
-                (
-                  icon: Icons.menu_book_outlined,
-                  label: '章节',
-                  value: chapterCount.toString(),
-                ),
-              ];
-              final columns = constraints.maxWidth >= 720
-                  ? metrics.length.clamp(1, 4)
-                  : metrics.length >= 3
-                  ? 2
-                  : metrics.length.clamp(1, 2);
-              final width =
-                  (constraints.maxWidth - AppSpacing.sm * (columns - 1)) /
-                  columns;
-              return Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  for (final metric in metrics)
-                    _Metric(
-                      width: width,
-                      icon: metric.icon,
-                      label: metric.label,
-                      value: metric.value,
-                    ),
-                ],
-              );
-            },
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.sm + 2),
+            decoration: BoxDecoration(
+              color: context.surfaceColor,
+              borderRadius: AppRadius.brCard,
+              border: Border.all(color: context.hairlineBorderColor),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final metrics =
+                    <({IconData icon, String label, String value})>[
+                      if (viewCount != null)
+                        (
+                          icon: Icons.visibility_outlined,
+                          label: '阅读',
+                          value: _formatCount(viewCount),
+                        ),
+                      if (likeCount != null)
+                        (
+                          icon: Icons.favorite_border_rounded,
+                          label: '喜欢',
+                          value: _formatCount(likeCount),
+                        ),
+                      if (commentCount != null)
+                        (
+                          icon: Icons.chat_bubble_outline_rounded,
+                          label: '评论',
+                          value: _formatCount(commentCount),
+                        ),
+                      (
+                        icon: Icons.menu_book_outlined,
+                        label: '章节',
+                        value: chapterCount.toString(),
+                      ),
+                    ];
+                final columns = constraints.maxWidth >= 720
+                    ? metrics.length.clamp(1, 4)
+                    : metrics.length >= 3
+                    ? 2
+                    : metrics.length.clamp(1, 2);
+                final width =
+                    (constraints.maxWidth - AppSpacing.sm * (columns - 1)) /
+                    columns;
+                return Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final metric in metrics)
+                      _Metric(
+                        width: width,
+                        icon: metric.icon,
+                        label: metric.label,
+                        value: metric.value,
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
           if (jmNumber != null && jmNumber!.trim().isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -248,10 +257,10 @@ class _MetadataChip extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: Material(
-          color: context.surfaceColor,
+          color: context.semanticColors.surfaceMuted,
           shape: RoundedRectangleBorder(
             borderRadius: AppRadius.pill(44),
-            side: BorderSide(color: context.borderColor),
+            side: BorderSide(color: context.hairlineBorderColor),
           ),
           child: InkWell(
             onTap: onTap,

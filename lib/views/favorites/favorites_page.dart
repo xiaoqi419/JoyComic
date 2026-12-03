@@ -13,8 +13,11 @@ import '../../comic_source/comic_source.dart';
 import '../../database/favorites_helper.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_radius.dart';
+import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_card.dart';
 import '../common/widgets/empty_state.dart';
@@ -398,6 +401,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
     return Scaffold(
       backgroundColor: context.pageBackground,
       body: SafeArea(
+        bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -490,30 +494,44 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.xs,
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            '收藏',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              color: context.primaryTextColor,
+          Text('收藏', style: AppTypography.largeTitle(context)),
+          const SizedBox(width: AppSpacing.xs),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: context.semanticColors.surfaceMuted,
+              borderRadius: AppRadius.pill(24),
+              border: Border.all(color: context.hairlineBorderColor),
+            ),
+            child: Text(
+              '$count',
+              style: AppTypography.meta(context).copyWith(fontSize: 12),
             ),
           ),
-          const SizedBox(width: AppSpacing.xs),
-          Text(
-            '$count',
-            style: TextStyle(fontSize: 14, color: context.tertiaryTextColor),
-          ),
           const Spacer(),
-          IconButton(
-            tooltip: '刷新收藏',
-            onPressed: loading ? null : onRefresh,
-            icon: const Icon(Icons.refresh_rounded),
+          Material(
+            color: context.surfaceColor,
+            shape: CircleBorder(
+              side: BorderSide(color: context.hairlineBorderColor),
+            ),
+            child: IconButton(
+              tooltip: '刷新收藏',
+              onPressed: loading ? null : onRefresh,
+              icon: Icon(
+                Icons.refresh_rounded,
+                color: context.primaryTextColor,
+                size: 20,
+              ),
+            ),
           ),
         ],
       ),
@@ -536,19 +554,57 @@ class _SourceFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pillRadius = AppRadius.pill(34);
     return SizedBox(
       height: 44,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 4,
+        ),
         itemCount: sourceKeys.length + 1,
         separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
         itemBuilder: (context, index) {
           final key = index == 0 ? null : sourceKeys[index - 1];
-          return ChoiceChip(
-            label: Text(key == null ? '全部' : sourceName(key)),
-            selected: current == key,
-            onSelected: (_) => onChanged(key),
+          final selected = current == key;
+          final label = key == null ? '全部' : sourceName(key);
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => onChanged(key),
+              borderRadius: pillRadius,
+              child: AnimatedContainer(
+                duration: AppMotion.quick,
+                curve: AppMotion.easeOut,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? context.colorScheme.primary
+                      : context.semanticColors.surfaceMuted,
+                  borderRadius: pillRadius,
+                  border: Border.all(
+                    color: selected
+                        ? context.colorScheme.primary
+                        : context.hairlineBorderColor,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? context.colorScheme.onPrimary
+                        : context.secondaryTextColor,
+                  ),
+                ),
+              ),
+            ),
           );
         },
       ),
@@ -577,17 +633,24 @@ class _LoginHint extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: context.surfaceColor,
-        borderRadius: AppRadius.brMd,
-        border: Border.all(color: context.borderColor),
+        borderRadius: AppRadius.brCard,
+        border: Border.all(color: context.hairlineBorderColor),
       ),
       child: Row(
         children: [
-          const Icon(Icons.cloud_off_rounded, size: 18),
+          Icon(
+            Icons.cloud_off_rounded,
+            size: 18,
+            color: context.secondaryTextColor,
+          ),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
               '$sourceNames 登录后可同步云端收藏；本地收藏仍可直接查看',
-              style: const TextStyle(fontSize: 12),
+              style: TextStyle(
+                fontSize: 12,
+                color: context.secondaryTextColor,
+              ),
             ),
           ),
           TextButton(onPressed: onLogin, child: const Text('去登录')),
@@ -625,11 +688,11 @@ class _FavoritesGrid extends StatelessWidget {
           onRefresh: onRefresh,
           child: GridView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.md,
               AppSpacing.sm,
               AppSpacing.md,
-              92,
+              floatingTabBarBottomInset(context),
             ),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,

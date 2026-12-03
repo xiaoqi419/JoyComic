@@ -25,6 +25,12 @@ steps:
       if [ ! -d ios ]; then
         flutter create . --platforms=ios
       fi
+      if [ -f ios/Runner.xcodeproj/project.pbxproj ]; then
+        sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+      fi
+      if [ -f ios/Podfile ]; then
+        sed -i '' "s/^# *platform :ios.*/platform :ios, '15.0'/; s/^platform :ios.*/platform :ios, '15.0'/" ios/Podfile
+      fi
       /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 选择漫画图片用于以图搜图" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 选择漫画图片用于以图搜图" ios/Runner/Info.plist
       /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 拍摄漫画图片用于以图搜图" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 拍摄漫画图片用于以图搜图" ios/Runner/Info.plist
       # Force Skia: Impeller has painted black tiles despite valid frames.

@@ -6,6 +6,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     required this.pageBackground,
     required this.surfaceMuted,
     required this.surfaceRaised,
+    required this.glassSurface,
+    required this.glassBorder,
+    required this.glassHighlight,
+    required this.hairlineBorder,
     required this.success,
     required this.onSuccess,
     required this.warning,
@@ -27,6 +31,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   final Color pageBackground;
   final Color surfaceMuted;
   final Color surfaceRaised;
+  final Color glassSurface;
+  final Color glassBorder;
+  final Color glassHighlight;
+  final Color hairlineBorder;
   final Color success;
   final Color onSuccess;
   final Color warning;
@@ -48,6 +56,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     pageBackground: Color(0xFFF7F5F2),
     surfaceMuted: Color(0xFFF0EDE8),
     surfaceRaised: Color(0xFFE9E5DF),
+    glassSurface: Color(0xD9FFFFFF),
+    glassBorder: Color(0xB8FFFFFF),
+    glassHighlight: Color(0x73FFFFFF),
+    hairlineBorder: Color(0x141D1E20),
     success: Color(0xFF2F6B4F),
     onSuccess: Color(0xFFFFFFFF),
     warning: Color(0xFF8A5A00),
@@ -70,6 +82,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     pageBackground: Color(0xFF111315),
     surfaceMuted: Color(0xFF202428),
     surfaceRaised: Color(0xFF272C31),
+    glassSurface: Color(0xCC1C2026),
+    glassBorder: Color(0x2EFFFFFF),
+    glassHighlight: Color(0x1EFFFFFF),
+    hairlineBorder: Color(0x1FF2F3F4),
     success: Color(0xFF8BD3AB),
     onSuccess: Color(0xFF0F3322),
     warning: Color(0xFFF1C56D),
@@ -96,6 +112,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     Color? pageBackground,
     Color? surfaceMuted,
     Color? surfaceRaised,
+    Color? glassSurface,
+    Color? glassBorder,
+    Color? glassHighlight,
+    Color? hairlineBorder,
     Color? success,
     Color? onSuccess,
     Color? warning,
@@ -116,6 +136,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     pageBackground: pageBackground ?? this.pageBackground,
     surfaceMuted: surfaceMuted ?? this.surfaceMuted,
     surfaceRaised: surfaceRaised ?? this.surfaceRaised,
+    glassSurface: glassSurface ?? this.glassSurface,
+    glassBorder: glassBorder ?? this.glassBorder,
+    glassHighlight: glassHighlight ?? this.glassHighlight,
+    hairlineBorder: hairlineBorder ?? this.hairlineBorder,
     success: success ?? this.success,
     onSuccess: onSuccess ?? this.onSuccess,
     warning: warning ?? this.warning,
@@ -142,6 +166,10 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       pageBackground: Color.lerp(pageBackground, other.pageBackground, t)!,
       surfaceMuted: Color.lerp(surfaceMuted, other.surfaceMuted, t)!,
       surfaceRaised: Color.lerp(surfaceRaised, other.surfaceRaised, t)!,
+      glassSurface: Color.lerp(glassSurface, other.glassSurface, t)!,
+      glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
+      hairlineBorder: Color.lerp(hairlineBorder, other.hairlineBorder, t)!,
       success: Color.lerp(success, other.success, t)!,
       onSuccess: Color.lerp(onSuccess, other.onSuccess, t)!,
       warning: Color.lerp(warning, other.warning, t)!,

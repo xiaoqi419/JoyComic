@@ -1,39 +1,91 @@
-/// Featured home carousel with source-aware covers and navigation metadata.
+/// Featured home carousel with source-aware covers, shadows, and page dots.
 library;
 
+import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../../theme/app_gradients.dart';
+import '../../../theme/app_motion.dart';
 import '../../../theme/app_radius.dart';
+import '../../../theme/app_shadows.dart';
 import '../../../theme/app_spacing.dart';
+import '../../../theme/app_typography.dart';
 
-class FeaturedCarousel extends StatelessWidget {
+class FeaturedCarousel extends StatefulWidget {
   const FeaturedCarousel({super.key, required this.items, this.onTap});
 
   final List<FeaturedItem> items;
   final void Function(FeaturedItem item)? onTap;
 
   @override
+  State<FeaturedCarousel> createState() => _FeaturedCarouselState();
+}
+
+class _FeaturedCarouselState extends State<FeaturedCarousel> {
+  late final PageController _controller = PageController(viewportFraction: 0.90);
+  int _currentPage = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (items.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
-      height: 200,
-      child: PageView.builder(
-        padEnds: false,
-        controller: PageController(viewportFraction: 0.88),
-        itemCount: items.length,
-        itemBuilder: (_, index) {
-          final item = items[index];
-          return Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: _FeaturedCard(
-              item: item,
-              onTap: onTap == null ? null : () => onTap!(item),
-            ),
-          );
-        },
-      ),
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final dotCount = widget.items.length.clamp(0, 8);
+    final activeDot = _currentPage.clamp(0, dotCount > 0 ? dotCount - 1 : 0);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 220,
+          child: PageView.builder(
+            controller: _controller,
+            padEnds: false,
+            itemCount: widget.items.length,
+            onPageChanged: (index) => setState(() => _currentPage = index),
+            itemBuilder: (_, index) {
+              final item = widget.items[index];
+              final leftPad = index == 0 ? AppSpacing.md : 0.0;
+              return Padding(
+                padding: EdgeInsets.only(left: leftPad, right: AppSpacing.sm),
+                child: _FeaturedCard(
+                  item: item,
+                  onTap: widget.onTap == null
+                      ? null
+                      : () => widget.onTap!(item),
+                ),
+              );
+            },
+          ),
+        ),
+        if (dotCount > 1) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < dotCount; i++)
+                AnimatedContainer(
+                  duration: AppMotion.quick,
+                  curve: AppMotion.easeOut,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: i == activeDot ? 16 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: i == activeDot
+                        ? context.colorScheme.primary
+                        : context.borderColor,
+                    borderRadius: AppRadius.pill(6),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -66,98 +118,117 @@ class _FeaturedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.brLg,
-      child: ClipRRect(
-        borderRadius: AppRadius.brLg,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.network(
-              item.coverUrl,
-              fit: BoxFit.cover,
-              headers: item.headers?.cast<String, String>(),
-              colorBlendMode: BlendMode.dstATop,
-              color: context.surfaceColor,
-              errorBuilder: (_, __, ___) => Container(
-                color: context.elevatedSurfaceColor,
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.image_not_supported_outlined,
-                  color: context.secondaryTextColor,
-                ),
-              ),
+    return Container(
+      decoration: const BoxDecoration(
+        borderRadius: AppRadius.brXl,
+        boxShadow: AppShadows.coverElevation,
+      ),
+      child: Material(
+        color: context.elevatedSurfaceColor,
+        borderRadius: AppRadius.brXl,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: AppRadius.brXl,
+              border: Border.all(color: context.hairlineBorderColor),
             ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: AppGradients.imageScrimBottom(
-                      context.semanticColors,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (item.badge != null || item.sourceKey != null)
-              Positioned(
-                top: 12,
-                left: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: context.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: context.borderColor),
-                  ),
-                  child: Text(
-                    item.badge ?? _sourceLabel(item.sourceKey!),
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: context.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-              ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 16,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (item.tag?.isNotEmpty == true)
-                    Text(
-                      item.tag!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: context.onImageColor,
-                        fontWeight: FontWeight.w600,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (item.coverUrl.isNotEmpty)
+                  CachedNetworkImage(
+                    imageUrl: item.coverUrl,
+                    httpHeaders: item.headers?.cast<String, String>(),
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) =>
+                        ColoredBox(color: context.elevatedSurfaceColor),
+                    errorBuilder: (_, __, ___) => _fallback(context),
+                  )
+                else
+                  _fallback(context),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: AppGradients.imageScrimBottom(
+                          context.semanticColors,
+                        ),
                       ),
                     ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: context.onImageColor,
-                      height: 1.25,
+                  ),
+                ),
+                if (item.badge != null || item.sourceKey != null)
+                  Positioned(
+                    top: AppSpacing.sm,
+                    left: AppSpacing.sm,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.semanticColors.imageScrimSoft,
+                        borderRadius: AppRadius.pill(20),
+                      ),
+                      child: Text(
+                        item.badge ?? _sourceLabel(item.sourceKey!),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: context.onImageColor,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
                     ),
                   ),
-                ],
-              ),
+                Positioned(
+                  left: AppSpacing.md,
+                  right: AppSpacing.md,
+                  bottom: AppSpacing.md,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (item.tag?.isNotEmpty == true)
+                        Text(
+                          item.tag!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: context.onImageColor.withValues(alpha: 0.86),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.hero(
+                          context,
+                        ).copyWith(color: context.onImageColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _fallback(BuildContext context) {
+    return Container(
+      color: context.elevatedSurfaceColor,
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.image_not_supported_outlined,
+        color: context.secondaryTextColor,
       ),
     );
   }

@@ -12,7 +12,12 @@ import 'package:go_router/go_router.dart';
 import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
+import '../../theme/app_motion.dart';
+import '../../theme/app_radius.dart';
+import '../../theme/app_safe_area.dart';
+import '../../theme/app_shadows.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/empty_state.dart';
 
@@ -47,6 +52,7 @@ class _CategoryPageState extends State<CategoryPage>
     with SingleTickerProviderStateMixin {
   late final List<ComicSource> _sources;
   TabController? _tabController;
+  int _activeIndex = 0;
 
   @override
   void initState() {
@@ -59,12 +65,22 @@ class _CategoryPageState extends State<CategoryPage>
         )
         .toList(growable: false);
     if (_sources.isNotEmpty) {
-      _tabController = TabController(length: _sources.length, vsync: this);
+      _tabController = TabController(length: _sources.length, vsync: this)
+        ..addListener(_handleTabChange);
+    }
+  }
+
+  void _handleTabChange() {
+    final controller = _tabController;
+    if (controller == null) return;
+    if (controller.index != _activeIndex && mounted) {
+      setState(() => _activeIndex = controller.index);
     }
   }
 
   @override
   void dispose() {
+    _tabController?.removeListener(_handleTabChange);
     _tabController?.dispose();
     super.dispose();
   }
@@ -86,34 +102,116 @@ class _CategoryPageState extends State<CategoryPage>
 
     return Scaffold(
       backgroundColor: context.pageBackground,
-      appBar: AppBar(
-        title: const Text('分类'),
-        backgroundColor: context.pageBackground,
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: [
-            for (final source in _sources)
-              Tab(
-                key: ValueKey('category-source-tab-${source.key}'),
-                text: source.name,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.sm,
               ),
+              child: Text('分类', style: AppTypography.largeTitle(context)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.xs,
+              ),
+              child: _SegmentedSourceControl(
+                sources: _sources,
+                selectedIndex: _activeIndex,
+                onSelected: (index) {
+                  setState(() => _activeIndex = index);
+                  _tabController?.animateTo(index);
+                },
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  for (final source in _sources)
+                    _SourceCategoryView(
+                      key: PageStorageKey('category-source-${source.key}'),
+                      source: source,
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: '搜索漫画',
-            onPressed: () => context.push('/search'),
-            icon: const Icon(Icons.search_rounded),
-          ),
-        ],
       ),
-      body: TabBarView(
-        controller: _tabController,
+    );
+  }
+}
+
+class _SegmentedSourceControl extends StatelessWidget {
+  const _SegmentedSourceControl({
+    required this.sources,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<ComicSource> sources;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final outerRadius = AppRadius.pill(42);
+    final innerRadius = AppRadius.pill(34);
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: context.semanticColors.surfaceMuted,
+        borderRadius: outerRadius,
+        border: Border.all(color: context.hairlineBorderColor),
+      ),
+      child: Row(
         children: [
-          for (final source in _sources)
-            _SourceCategoryView(
-              key: PageStorageKey('category-source-${source.key}'),
-              source: source,
+          for (var i = 0; i < sources.length; i++)
+            Expanded(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('category-source-tab-${sources[i].key}'),
+                  onTap: () => onSelected(i),
+                  borderRadius: innerRadius,
+                  child: AnimatedContainer(
+                    duration: AppMotion.quick,
+                    curve: AppMotion.easeOut,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: i == selectedIndex
+                          ? context.surfaceColor
+                          : Colors.transparent,
+                      borderRadius: innerRadius,
+                      boxShadow: i == selectedIndex ? AppShadows.card : null,
+                    ),
+                    child: Text(
+                      sources[i].name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: i == selectedIndex
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: i == selectedIndex
+                            ? context.primaryTextColor
+                            : context.secondaryTextColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
         ],
       ),
@@ -220,9 +318,9 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
       );
     }
 
-    final bottomPadding =
-        60 + MediaQuery.paddingOf(context).bottom + AppSpacing.lg;
+    final bottomPadding = floatingTabBarBottomInset(context);
     return RefreshIndicator(
+      color: context.colorScheme.primary,
       onRefresh: () => _load(refreshing: true),
       child: GridView.builder(
         key: PageStorageKey('category-scroll-${widget.source.key}'),
@@ -231,12 +329,17 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
         scrollCacheExtent: ScrollCacheExtent.pixels(
           MediaQuery.sizeOf(context).height * 1.5,
         ),
-        padding: EdgeInsets.fromLTRB(8, AppSpacing.md, 8, bottomPadding),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          bottomPadding,
+        ),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 140,
-          mainAxisSpacing: 5,
-          crossAxisSpacing: 3,
-          childAspectRatio: 1 / 1.35,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.78,
         ),
         itemCount: _categories.length,
         itemBuilder: (context, index) {
@@ -282,15 +385,18 @@ class _CategoryGridItem extends StatelessWidget {
     return InkWell(
       key: ValueKey('category-${source.key}-${category.key}'),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: AppRadius.brCard,
       child: Column(
         children: <Widget>[
           AspectRatio(
             aspectRatio: 1,
-            child: Card(
-              clipBehavior: Clip.hardEdge,
-              elevation: 0,
-              margin: EdgeInsets.zero,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.brCard,
+                border: Border.all(color: context.hairlineBorderColor),
+                boxShadow: AppShadows.card,
+              ),
+              clipBehavior: Clip.antiAlias,
               child: requestUrl == null || requestUrl.isEmpty
                   ? _CategoryPlaceholder(title: category.title)
                   : CachedNetworkImage(
@@ -305,13 +411,13 @@ class _CategoryGridItem extends StatelessWidget {
                     ),
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
           Text(
             category.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.labelLarge,
+            style: AppTypography.cardTitle(context),
           ),
         ],
       ),
