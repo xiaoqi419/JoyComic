@@ -37,6 +37,8 @@ export 'jm_video_models.dart';
 /// 在后作为兜底。候选顺序即轮询顺序；登录后 `/setting` 拉取到的
 /// `main_web_host` 及用户测速首选域名会在更前方优先使用。
 const jmBuiltInDomains = <String>[
+  'www.cdnutc.club',
+  'www.cdnutc.cc',
   'www.cdnhjk.net',
   'www.cdngwc.cc',
   'www.cdngwc.net',
@@ -53,6 +55,8 @@ const jmBuiltInDomains = <String>[
 /// 仅作兜底初值：实际生效域名以登录后 `/setting` 返回的 `img_host` 及用户
 /// 在 [selectShunt] 中测速选中者为准，写入 [JmState] 持久化。
 const jmBuiltInImgUrls = <String>[
+  'https://cdn-msp2.jmapiproxy3.cc',
+  'https://cdn-msp2.comic18j-fufi.com',
   'https://cdn-msp3.jmapiproxy1.cc',
   'https://cdn-msp.jmapiproxy3.cc',
   'https://cdn-msp2.jmapiproxy2.cc',

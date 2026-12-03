@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../comic_source/comic_source.dart';
 import '../../comic_source/source_adapter.dart';
 import '../../comic_source/source_registry.dart';
+import '../../comic_source/source_speed_test.dart';
 import '../../foundation/app_data.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
@@ -17,6 +18,7 @@ class SourceManagerPage extends StatefulWidget {
 class _SourceManagerPageState extends State<SourceManagerPage> {
   late Set<String> _enabled = AppData.instance.enabledSources;
   bool _saving = false;
+  bool _testingSpeed = false;
 
   List<SourceDescriptor> _currentDescriptors() {
     final descriptors = SourceRegistry.allDescriptors;
@@ -30,6 +32,27 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
           kind: SourceAdapterKind.native,
         ),
     ];
+  }
+
+  Future<void> _runSpeedTest() async {
+    if (_saving || _testingSpeed) return;
+    setState(() => _testingSpeed = true);
+    try {
+      final reports = await SourceSpeedTester.instance.testAllEnabledSources(
+        applyFastest: true,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已完成 ${reports.length} 个漫画源线路优选')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('测速失败：$error')));
+    } finally {
+      if (mounted) setState(() => _testingSpeed = false);
+    }
   }
 
   Future<void> _toggle(String key, bool enabled) async {
@@ -152,6 +175,14 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
     }
   }
 
+  String _formatEndpointSummary(String prefix, EndpointSpeedResult? result) {
+    if (result == null) return '$prefix: 不可达';
+    final host =
+        Uri.tryParse(result.candidate.url)?.host ?? result.candidate.label;
+    final latency = result.latencyMs == null ? '-' : '${result.latencyMs}ms';
+    return '$prefix: $host ($latency · ${result.qualityLabel})';
+  }
+
   String _subtitleFor(SourceDescriptor descriptor, bool isEnabled) {
     final kindLabel = descriptor.kind == SourceAdapterKind.native
         ? '内置原生适配器'
@@ -159,7 +190,17 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
     final versionLabel =
         descriptor.version.isNotEmpty ? ' v${descriptor.version}' : '';
     final statusLabel = isEnabled ? '已启用' : '未启用';
-    return '$kindLabel$versionLabel · $statusLabel';
+    final baseLine = '$kindLabel$versionLabel · $statusLabel';
+    final report = SourceSpeedTester.instance.latestReports[descriptor.key];
+    if (!isEnabled || report == null) return baseLine;
+    final parts = <String>[
+      if (report.apiResults.isNotEmpty)
+        _formatEndpointSummary('API', report.fastestApi),
+      if (report.imageResults.isNotEmpty)
+        _formatEndpointSummary('图床', report.fastestImage),
+    ];
+    if (parts.isEmpty) return baseLine;
+    return '$baseLine\n${parts.join(' | ')}';
   }
 
   @override
@@ -169,6 +210,12 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
       appBar: AppBar(
         title: const Text('源管理'),
         actions: <Widget>[
+          IconButton(
+            key: const Key('source-manager-speed-test'),
+            tooltip: '测速并优选线路',
+            onPressed: _saving || _testingSpeed ? null : _runSpeedTest,
+            icon: const Icon(Icons.speed_rounded),
+          ),
           IconButton(
             tooltip: '导入规则源',
             onPressed: _saving ? null : _importRuleSource,
@@ -198,6 +245,11 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
               subtitle: Text(
                 _subtitleFor(descriptor, _enabled.contains(descriptor.key)),
               ),
+              isThreeLine:
+                  _enabled.contains(descriptor.key) &&
+                  SourceSpeedTester.instance.latestReports.containsKey(
+                    descriptor.key,
+                  ),
               secondary: descriptor.removable
                   ? IconButton(
                       tooltip: '删除规则源',
@@ -212,7 +264,7 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
                   ? null
                   : (value) => _toggle(descriptor.key, value),
             ),
-          if (_saving)
+          if (_saving || _testingSpeed)
             const Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
               child: Center(child: CircularProgressIndicator()),

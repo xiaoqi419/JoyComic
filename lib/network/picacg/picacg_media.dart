@@ -12,12 +12,18 @@ Map<String, String> picacgImageHeaders() => <String, String>{
   'User-Agent': picacgMediaUserAgent,
 };
 
-/// Normalizes Pica media hosts to the reachable go2778 mirror.
+/// Preferred PicACG media host family (`go2778` mirror by default, or `picacomic`).
+String picacgPreferredMediaDomain = 'go2778';
+
+/// Normalizes Pica media hosts to the active reachable media host family.
 ///
 /// Only rewrites the host (e.g. `storage1.picacomic.com` →
 /// `storage1.go2778.com`). Path segments are left untouched so a path that
 /// happens to contain the substring "picacomic" is not corrupted.
 String normalizePicacgMediaUrl(String url) {
+  if (picacgPreferredMediaDomain == 'picacomic') {
+    return picacgOriginalMediaUrl(url);
+  }
   final value = url.trim();
   if (value.isEmpty) return value;
   final uri = Uri.tryParse(value);

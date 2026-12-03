@@ -11,6 +11,7 @@ import '../../network/res.dart';
 import '../../views/common/source_content_models.dart';
 import '../comic_source.dart';
 import '../source_adapter.dart';
+import '../source_speed_test.dart';
 
 /// Lightweight dot/index path extractor for JSON payloads (`data.items[0].url`).
 class JsonPathExtractor {
@@ -271,6 +272,17 @@ class DeclarativeRuleSourceAdapter extends ComicSourceAdapter {
 
   final ComicSourceRule rule;
   final Dio _dio;
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      <SourceEndpointCandidate>[
+        SourceEndpointCandidate(
+          url: rule.baseUrl,
+          label: rule.name,
+          kind: EndpointKind.api,
+          headers: rule.headers,
+        ),
+      ];
 
   @override
   SourceDescriptor get descriptor => SourceDescriptor(

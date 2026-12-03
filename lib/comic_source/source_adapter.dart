@@ -2,6 +2,7 @@
 library;
 
 import 'comic_source.dart';
+import 'source_speed_test.dart';
 
 /// Implementation strategy behind a registered comic source.
 enum SourceAdapterKind {
@@ -61,6 +62,17 @@ abstract class ComicSourceAdapter {
   SourceDescriptor get descriptor;
 
   ComicSource buildSource();
+
+  /// Candidate API and image endpoints evaluated by [SourceSpeedTester].
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      const <SourceEndpointCandidate>[];
+
+  /// Apply the lowest-latency API/image URLs selected by [SourceSpeedTester].
+  void applyFastestEndpoints(
+    ComicSource source, {
+    String? apiUrl,
+    String? imageUrl,
+  }) {}
 
   /// Register source-specific image byte decoders with [ImageTransformerRegistry].
   void registerTransformers() {}

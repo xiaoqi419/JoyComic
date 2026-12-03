@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/foundation.dart' show PlatformDispatcher;
 import 'package:flutter/material.dart';
@@ -7,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'comic_source/built_in/registrar.dart';
 import 'comic_source/comic_source.dart';
 import 'comic_source/source_registry.dart';
+import 'comic_source/source_speed_test.dart';
 import 'database/favorites_helper.dart';
 import 'database/joy_database.dart';
 import 'foundation/download_manager.dart';
@@ -67,6 +70,9 @@ Future<void> main() async {
     registerBuiltInSources();
     await SourceRegistry.loadPersistedRules(AppData.instance.prefs);
     await ComicSource.init(AppData.instance.enabledSources);
+    unawaited(
+      SourceSpeedTester.instance.testAllEnabledSources(applyFastest: true),
+    );
     await DownloadManager.instance.initialize();
   } finally {
     FlutterNativeSplash.remove();
