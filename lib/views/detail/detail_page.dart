@@ -407,9 +407,10 @@ class _ContentState extends State<_Content> {
                 const SizedBox(height: AppSpacing.md),
                 DetailActions(
                   isFavorite: vm.isFavorite,
+                  favoriteLoading: vm.favoriteLoading,
                   canRead: vm.chapters.isNotEmpty,
                   readLabel: vm.readActionLabel,
-                  onFavorite: vm.toggleFavorite,
+                  onFavorite: () => _handleFavoriteTap(context, vm),
                   onRead: () => openDetailReader(context, vm, null),
                 ),
                 const SizedBox(height: AppSpacing.sectionGap),
@@ -450,6 +451,109 @@ class _ContentState extends State<_Content> {
         ),
       ],
     );
+  }
+
+  Future<void> _handleFavoriteTap(
+    BuildContext context,
+    DetailViewModel vm,
+  ) async {
+    if (vm.favoriteLoading) return;
+    if (vm.isFavorite) {
+      await _runFavoriteToggle(
+        context,
+        vm,
+        localOnly: !vm.isSourceLoggedIn,
+        successMessage: vm.isSourceLoggedIn ? '已取消收藏' : '已取消本地收藏',
+      );
+      return;
+    }
+
+    if (vm.isSourceLoggedIn) {
+      await _runFavoriteToggle(
+        context,
+        vm,
+        localOnly: false,
+        successMessage: '已加入收藏',
+      );
+      return;
+    }
+
+    final sourceName = ComicSource.find(vm.sourceKey)?.name ?? vm.sourceKey;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = dialogContext.colorScheme;
+        return AlertDialog(
+          backgroundColor: dialogContext.surfaceColor,
+          title: Text(
+            '$sourceName 尚未登录',
+            style: TextStyle(color: scheme.onSurface),
+          ),
+          content: Text(
+            '登录后可将收藏同步到云端账号；你也可以先保存到本地收藏。',
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop('local'),
+              child: const Text('保存到本地'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop('login'),
+              child: const Text('去登录'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!context.mounted || choice == null) return;
+    if (choice == 'local') {
+      await _runFavoriteToggle(
+        context,
+        vm,
+        localOnly: true,
+        successMessage: '已保存到本地收藏',
+      );
+      return;
+    }
+
+    if (choice == 'login') {
+      final loggedIn = await context.push<bool>(
+        '/login?source=${Uri.encodeQueryComponent(vm.sourceKey)}',
+      );
+      if (!context.mounted || loggedIn != true) return;
+      await _runFavoriteToggle(
+        context,
+        vm,
+        localOnly: false,
+        successMessage: '登录成功，已加入收藏',
+      );
+    }
+  }
+
+  Future<void> _runFavoriteToggle(
+    BuildContext context,
+    DetailViewModel vm, {
+    required bool localOnly,
+    required String successMessage,
+  }) async {
+    try {
+      await vm.toggleFavorite(localOnly: localOnly);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(successMessage)));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+    }
   }
 
   Future<void> _copyJmNumber(BuildContext context, String comicId) async {

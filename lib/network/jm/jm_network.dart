@@ -1379,11 +1379,15 @@ class JmNetwork {
               ),
             );
           }
-          final albumSequential = _cdnSequentialPages(
-            id,
-            album.data.totalPhotos,
-          );
-          if (albumSequential != null) return Res(albumSequential);
+          // total_photos on multi-chapter albums is the series-wide total,
+          // not a single chapter's page count.
+          if (album.data.chapters.length <= 1) {
+            final albumSequential = _cdnSequentialPages(
+              id,
+              album.data.totalPhotos,
+            );
+            if (albumSequential != null) return Res(albumSequential);
+          }
         }
       }
       return null;
@@ -1455,7 +1459,9 @@ class JmNetwork {
         // Album failed — still try chapter / CDN for this id.
         return getChapter(comicId, allowAlbumFallback: false);
       }
-      totalPhotosHint = detail.data.totalPhotos;
+      totalPhotosHint = detail.data.chapters.length <= 1
+          ? detail.data.totalPhotos
+          : null;
       inlinePages = _takeCachedInlinePages(comicId);
     }
 

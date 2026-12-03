@@ -174,8 +174,9 @@ class _AdaptiveLiquidTabBar extends StatelessWidget {
         onTap: onTap,
         split: true,
         rightCount: 1,
+        iconSize: 20.0,
+        labelFontSize: 10.0,
         tint: context.colorScheme.primary,
-        labelFontFamily: kFontFamily,
         items: [
           for (final tab in tabs)
             CNTabBarItem(
@@ -318,8 +319,8 @@ class _NavItem extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(active ? tab.activeIcon : tab.icon, size: 22, color: color),
-              const SizedBox(height: 2),
+              Icon(active ? tab.activeIcon : tab.icon, size: 20, color: color),
+              const SizedBox(height: 5),
               Text(
                 tab.label,
                 maxLines: 1,

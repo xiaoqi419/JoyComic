@@ -128,6 +128,42 @@ void main() {
         ]);
       },
     );
+
+    test(
+      'multi-chapter album does NOT synthesize 1200 fake pages from series total_photos',
+      () async {
+        final network = JmNetwork(
+          getRequest: (url) async {
+            final uri = Uri.parse(url);
+            if (uri.path.endsWith('/chapter')) {
+              return const Res<dynamic>.error('chapter unavailable');
+            }
+            if (uri.path.endsWith('/album')) {
+              return const Res<dynamic>(<String, dynamic>{
+                'name': 'Long Multi-Chapter Series',
+                'series_id': '5000',
+                'total_photos': 1200,
+                'images': <dynamic>[],
+                'series': <Object?>[
+                  <String, dynamic>{'id': '5000', 'sort': '1', 'name': '第1话'},
+                  <String, dynamic>{'id': '5001', 'sort': '2', 'name': '第2话'},
+                ],
+              });
+            }
+            return const Res<dynamic>.error('unexpected GET');
+          },
+        );
+        network.state = _TestJmState(imageBaseUrl: 'https://cdn.example');
+
+        // Chapter 1 shares id with comicId: should NOT synthesize 1200 pages.
+        final resFirst = await network.getComicPages('5000', '5000');
+        expect(resFirst.error, isTrue);
+
+        // Chapter 2 falling back to series /album: should NOT synthesize 1200 pages either.
+        final resSecond = await network.getComicPages('5000', '5001');
+        expect(resSecond.error, isTrue);
+      },
+    );
   });
 
   group('DetailViewModel chapter thumbnail cache eviction', () {

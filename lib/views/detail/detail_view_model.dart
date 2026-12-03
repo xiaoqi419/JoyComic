@@ -62,6 +62,15 @@ class DetailViewModel extends ChangeNotifier {
   bool _isFavorite = false;
   bool get isFavorite => _isFavorite;
 
+  bool _favoriteLoading = false;
+  bool get favoriteLoading => _favoriteLoading;
+
+  bool get isSourceLoggedIn {
+    final source = ComicSource.find(sourceKey);
+    if (source == null || source.account == null) return true;
+    return source.isLogin;
+  }
+
   List<ComicChapter> get chapters =>
       _data?.info.chapterList ?? const <ComicChapter>[];
 
@@ -210,22 +219,33 @@ class DetailViewModel extends ChangeNotifier {
     _isFavorite = info.isFavorite == true || isLocal;
   }
 
-  /// 切换收藏态（远端成功后才更新本地）。
-  Future<void> toggleFavorite() async {
-    if (_disposed) return;
+  /// 切换收藏态（非仅本地模式需远端成功后才更新本地）。
+  Future<bool> toggleFavorite({bool localOnly = false}) async {
+    if (_disposed || _favoriteLoading) return _isFavorite;
     final info = _data?.info;
-    if (info == null) return;
+    if (info == null) return _isFavorite;
 
-    final newState = await _favHelper.toggleFavorite(
-      sourceKey: sourceKey,
-      comicId: info.comicId,
-      title: info.title,
-      coverUrl: info.cover,
-      author: _authorOf(info),
-    );
-    if (_disposed) return;
-    _isFavorite = newState;
+    _favoriteLoading = true;
     _notifyListeners();
+    try {
+      final newState = await _favHelper.toggleFavorite(
+        sourceKey: sourceKey,
+        comicId: info.comicId,
+        title: info.title,
+        coverUrl: info.cover,
+        author: _authorOf(info),
+        localOnly: localOnly,
+      );
+      if (!_disposed) {
+        _isFavorite = newState;
+      }
+      return newState;
+    } finally {
+      if (!_disposed) {
+        _favoriteLoading = false;
+        _notifyListeners();
+      }
+    }
   }
 
   /// 评论 Tab 首次激活时才加载第一页。
@@ -359,7 +379,10 @@ class DetailViewModel extends ChangeNotifier {
 
   Future<Res<List<String>>> loadChapterPages(ComicChapter chapter) {
     return _chapterPageRequests.putIfAbsent(chapter.id, () {
-      final inlinePages = _data?.info.singleChapterPages;
+      final useInlineShortcut = chapters.length <= 1 || chapter.id == comicId;
+      final inlinePages = useInlineShortcut
+          ? _data?.info.singleChapterPages
+          : null;
       // Absolute inline URLs can skip the source. Relative JM names (00001.webp)
       // must go through loadComicPages so hosts + unpaid chapter/CDN apply.
       if (inlinePages != null &&

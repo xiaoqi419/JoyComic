@@ -12,6 +12,7 @@ class DetailActions extends StatelessWidget {
   const DetailActions({
     super.key,
     required this.isFavorite,
+    this.favoriteLoading = false,
     required this.canRead,
     required this.readLabel,
     required this.onFavorite,
@@ -19,6 +20,7 @@ class DetailActions extends StatelessWidget {
   });
 
   final bool isFavorite;
+  final bool favoriteLoading;
   final bool canRead;
   final String readLabel;
   final VoidCallback onFavorite;
@@ -36,7 +38,7 @@ class DetailActions extends StatelessWidget {
               height: 52,
               child: OutlinedButton.icon(
                 key: const ValueKey('detail-favorite-button'),
-                onPressed: onFavorite,
+                onPressed: favoriteLoading ? null : onFavorite,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: isFavorite
                       ? context.colorScheme.primary
@@ -51,14 +53,27 @@ class DetailActions extends StatelessWidget {
                   ),
                   shape: RoundedRectangleBorder(borderRadius: pillRadius),
                 ),
-                icon: Icon(
-                  isFavorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  size: 20,
-                ),
+                icon: favoriteLoading
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: isFavorite
+                              ? context.colorScheme.primary
+                              : context.secondaryTextColor,
+                        ),
+                      )
+                    : Icon(
+                        isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 20,
+                      ),
                 label: Text(
-                  isFavorite ? '已收藏' : '收藏',
+                  favoriteLoading
+                      ? (isFavorite ? '取消中…' : '收藏中…')
+                      : (isFavorite ? '已收藏' : '收藏'),
                   style: AppTypography.buttonSecondary(context),
                 ),
               ),

@@ -191,12 +191,14 @@ class FavoritesHelper {
   }
 
   /// 切换收藏状态（API + 本地同步）。同一收藏的并发调用共享一个操作。
+  /// [localOnly] 为 true 时跳过远端源接口，仅写入/移除本地 SQLite 收藏。
   Future<bool> toggleFavorite({
     required String sourceKey,
     required String comicId,
     required String title,
     required String coverUrl,
     String author = '',
+    bool localOnly = false,
   }) {
     final key = (sourceKey, comicId);
     final pending = _inFlight[key];
@@ -209,6 +211,7 @@ class FavoritesHelper {
       title: title,
       coverUrl: coverUrl,
       author: author,
+      localOnly: localOnly,
     );
     _inFlight[key] = operation;
     return operation;
@@ -221,6 +224,7 @@ class FavoritesHelper {
     required String title,
     required String coverUrl,
     required String author,
+    required bool localOnly,
   }) async {
     try {
       final wasFavorited = FavoriteNotifier.instance.isFavorited(
@@ -229,14 +233,18 @@ class FavoritesHelper {
       );
 
       if (wasFavorited) {
-        await _removeFromSource(sourceKey, comicId);
+        if (!localOnly) {
+          await _removeFromSource(sourceKey, comicId);
+        }
         delete(sourceKey, comicId);
         FavoriteNotifier.instance.removeLocal(sourceKey, comicId);
         Log.i('Favorite removed', '$sourceKey/$comicId');
         return false;
       }
 
-      await _addToSource(sourceKey, comicId);
+      if (!localOnly) {
+        await _addToSource(sourceKey, comicId);
+      }
       upsert(
         FavoriteRecord(
           source: sourceKey,
