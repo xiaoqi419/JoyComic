@@ -5,9 +5,9 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
+import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 
 import '../../../theme/app_gradients.dart';
-import '../../../theme/app_motion.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_shadows.dart';
 import '../../../theme/app_spacing.dart';
@@ -30,6 +30,7 @@ class FeaturedCarousel extends StatefulWidget {
 }
 
 class _FeaturedCarouselState extends State<FeaturedCarousel> {
+  final CarouselSliderController _controller = CarouselSliderController();
   int _currentPage = 0;
 
   @override
@@ -43,6 +44,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
       mainAxisSize: MainAxisSize.min,
       children: [
         CarouselSlider.builder(
+          carouselController: _controller,
           itemCount: widget.items.length,
           options: CarouselOptions(
             height: 220,
@@ -69,24 +71,18 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
         ),
         if (dotCount > 1) ...[
           const SizedBox(height: AppSpacing.sm),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < dotCount; i++)
-                AnimatedContainer(
-                  duration: AppMotion.quick,
-                  curve: AppMotion.easeOut,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: i == activeDot ? 16 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: i == activeDot
-                        ? context.colorScheme.primary
-                        : context.borderColor,
-                    borderRadius: AppRadius.pill(6),
-                  ),
-                ),
-            ],
+          AnimatedSmoothIndicator(
+            activeIndex: activeDot,
+            count: dotCount,
+            effect: ExpandingDotsEffect(
+              dotHeight: 6,
+              dotWidth: 6,
+              expansionFactor: 2.8,
+              spacing: 6,
+              activeDotColor: context.colorScheme.primary,
+              dotColor: context.borderColor,
+            ),
+            onDotClicked: (index) => _controller.animateToPage(index),
           ),
         ],
       ],

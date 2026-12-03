@@ -172,12 +172,6 @@ Res<CommentPageData> parsePicacgCommentPage(
 Res<CommentPageData> _picacgCommentParseFailure() =>
     const Res<CommentPageData>(null, errorMessage: '评论解析失败');
 
-int? _optionalPicacgInteger(Object? value) {
-  if (value == null) return null;
-  final parsed = _parsePicacgCommentInteger(value);
-  return parsed == null || parsed < 0 ? null : parsed;
-}
-
 int? _parsePicacgCommentInteger(Object? value) {
   if (value is int) return value;
   if (value is num) {
@@ -664,15 +658,21 @@ class PicacgNetwork {
         chineseTeam: jsonString(comic['chineseTeam']),
         categories: jsonStringList(comic['categories']),
         tags: jsonStringList(comic['tags']),
-        views: _optionalPicacgInteger(
-          comic['viewsCount'] ?? comic['totalViews'] ?? comic['views'],
-        ),
-        likes: jsonInt(
-          comic['likesCount'] ?? comic['totalLikes'] ?? comic['likes'],
-        ),
-        comments: jsonInt(
-          comic['commentsCount'] ?? comic['totalComments'] ?? comic['comments'],
-        ),
+        views: jsonBestCount(<Object?>[
+          comic['totalViews'],
+          comic['viewsCount'],
+          comic['views'],
+        ]),
+        likes: jsonBestCount(<Object?>[
+          comic['totalLikes'],
+          comic['likesCount'],
+          comic['likes'],
+        ], fallback: 0)!,
+        comments: jsonBestCount(<Object?>[
+          comic['totalComments'],
+          comic['commentsCount'],
+          comic['comments'],
+        ], fallback: 0)!,
         isLiked: jsonBool(comic['isLiked']),
         isFavourite: jsonBool(comic['isFavourite']),
         epsCount: jsonInt(comic['epsCount']),

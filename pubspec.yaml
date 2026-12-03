@@ -3,7 +3,7 @@ description: "JoyComic - 哔咔 & 禁漫双源 iOS 漫画阅读器。"
 publish_to: "none"
 
 # iOS: build-name -> CFBundleShortVersionString, build-number -> CFBundleVersion
-version: 1.0.0+1
+version: 1.2.0+3
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -88,6 +88,7 @@ dependencies:
   easy_refresh: ^3.5.1
   flutter_slidable: ^4.0.3
   carousel_slider: ^5.1.2
+  smooth_page_indicator: ^1.2.1
   flutter_native_splash: ^2.4.4
 
 dev_dependencies:

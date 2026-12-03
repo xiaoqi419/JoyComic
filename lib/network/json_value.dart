@@ -16,6 +16,75 @@ int jsonInt(Object? value, {int fallback = 0}) {
   return fallback;
 }
 
+/// Parses human-formatted remote metric counts such as `12,345`, `45.6K`,
+/// `1.2M`, `3.5万`, or `1200+`. Returns `null` when [value] cannot be parsed.
+int? tryJsonCount(Object? value) {
+  if (value is int) return value;
+  if (value is num) {
+    if (!value.isFinite) return null;
+    return value.round();
+  }
+  if (value is String) {
+    var text = value.trim().replaceAll(',', '').replaceAll(' ', '');
+    if (text.isEmpty) return null;
+    if (text.endsWith('+')) {
+      text = text.substring(0, text.length - 1).trim();
+    }
+    if (text.isEmpty) return null;
+
+    var multiplier = 1.0;
+    final lastChar = text[text.length - 1].toLowerCase();
+    if (lastChar == 'k') {
+      multiplier = 1e3;
+      text = text.substring(0, text.length - 1);
+    } else if (lastChar == 'm') {
+      multiplier = 1e6;
+      text = text.substring(0, text.length - 1);
+    } else if (lastChar == 'b') {
+      multiplier = 1e9;
+      text = text.substring(0, text.length - 1);
+    } else if (lastChar == '万' || lastChar == '萬') {
+      multiplier = 1e4;
+      text = text.substring(0, text.length - 1);
+    } else if (lastChar == '亿' || lastChar == '億') {
+      multiplier = 1e8;
+      text = text.substring(0, text.length - 1);
+    }
+
+    final parsed = num.tryParse(text.trim());
+    if (parsed == null || !parsed.isFinite) return null;
+    return (parsed * multiplier).round();
+  }
+  return null;
+}
+
+/// Converts a metric count value to an integer, or returns [fallback].
+int jsonCount(Object? value, {int fallback = 0}) =>
+    tryJsonCount(value) ?? fallback;
+
+/// Picks the most informative non-negative count across candidate fields.
+///
+/// Prefers any positive value over `0` so deprecated zeroed fields (such as
+/// `viewsCount: 0` alongside `totalViews: 45200`) do not shadow real counts.
+int? jsonBestCount(Iterable<Object?> candidates, {int? fallback}) {
+  int? bestPositive;
+  var seenZero = false;
+  for (final candidate in candidates) {
+    final parsed = tryJsonCount(candidate);
+    if (parsed == null || parsed < 0) continue;
+    if (parsed > 0) {
+      if (bestPositive == null || parsed > bestPositive) {
+        bestPositive = parsed;
+      }
+    } else {
+      seenZero = true;
+    }
+  }
+  if (bestPositive != null) return bestPositive;
+  if (seenZero) return 0;
+  return fallback;
+}
+
 /// Converts a non-null JSON value to text, or returns [fallback].
 String jsonString(Object? value, {String fallback = ''}) =>
     value == null ? fallback : value.toString();
