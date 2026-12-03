@@ -39,6 +39,7 @@ steps:
       /usr/libexec/PlistBuddy -c "Print :FLTEnableImpeller" ios/Runner/Info.plist
       plutil -p ios/Runner/Info.plist | head -40 || true
       dart run flutter_launcher_icons
+      dart run flutter_native_splash:create
     displayName: 'Prepare iOS project'
 
   - bash: |

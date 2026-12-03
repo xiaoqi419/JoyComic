@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
@@ -451,7 +452,8 @@ class _FavoritesPageState extends State<FavoritesPage> {
                       ),
                     )
                   : visibleItems.isEmpty
-                  ? RefreshIndicator(
+                  ? EasyRefresh(
+                      header: const CupertinoHeader(),
                       onRefresh: _loadFavorites,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
@@ -683,8 +685,8 @@ class _FavoritesGrid extends StatelessWidget {
         final width =
             (constraints.maxWidth - AppSpacing.md * 2 - AppSpacing.sm * 2) /
             columns;
-        return RefreshIndicator(
-          color: context.colorScheme.primary,
+        return EasyRefresh(
+          header: const CupertinoHeader(),
           onRefresh: onRefresh,
           child: GridView.builder(
             physics: const AlwaysScrollableScrollPhysics(),

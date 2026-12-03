@@ -242,11 +242,13 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
     await _assertManagedPath(finalDirectory.path);
     await _assertManagedPath(partialDirectory.path);
 
-    if (!await legacyFile.exists()) {
+    if (!await legacyFile.exists() || !await isUsablePageFile(legacyFile)) {
       task.directory = safeDirectory;
       task.completedCount = 0;
       task.status = DownloadStatus.failed;
-      task.errorMessage = '旧版下载文件不存在：${legacyFile.path}';
+      task.errorMessage = !await legacyFile.exists()
+          ? '旧版下载文件不存在：${legacyFile.path}'
+          : '旧版下载文件为空或已损坏：${legacyFile.path}';
       _helper.update(task);
       return;
     }
@@ -389,9 +391,13 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
         final filename = DownloadTask.pageFileName(index, url);
         final target = File(p.join(partialDirectory.path, filename));
         if (await target.exists()) {
-          task.completedCount = index + 1;
-          _helper.update(task);
-          continue;
+          if (await isUsablePageFile(target)) {
+            task.completedCount = index + 1;
+            _helper.update(task);
+            continue;
+          }
+          await _assertManagedPath(target.path);
+          await target.delete();
         }
 
         final config = source.getImageLoadingConfig?.call(
@@ -666,6 +672,28 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
     return raw.isEmpty ? null : raw;
   }
 
+  /// Validates that an offline page file exists, is non-empty, and is not an
+  /// HTML/XML error response stored as an image.
+  static Future<bool> isUsablePageFile(File file) async {
+    if (!await file.exists()) return false;
+    final length = await file.length();
+    if (length <= 0) return false;
+    final headerBytes = <int>[];
+    await for (final chunk in file.openRead(0, length < 32 ? length : 32)) {
+      headerBytes.addAll(chunk);
+      if (headerBytes.length >= 32) break;
+    }
+    return !_looksLikeMarkupError(headerBytes);
+  }
+
+  static bool _looksLikeMarkupError(List<int> bytes) {
+    if (bytes.isEmpty) return true;
+    final prefix = String.fromCharCodes(bytes).trimLeft().toLowerCase();
+    return prefix.startsWith('<!doctype') ||
+        prefix.startsWith('<html') ||
+        prefix.startsWith('<?xml');
+  }
+
   static Future<int> _contiguousPageCount(
     Directory directory,
     DownloadTask task,
@@ -678,7 +706,7 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
           DownloadTask.pageFileName(index, task.pageUrls[index]),
         ),
       );
-      if (!await file.exists()) break;
+      if (!await isUsablePageFile(file)) break;
       count++;
     }
     return count;

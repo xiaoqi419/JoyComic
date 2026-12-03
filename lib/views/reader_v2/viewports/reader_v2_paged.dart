@@ -23,7 +23,11 @@ class ReaderV2Paged extends StatefulWidget {
 }
 
 class _ReaderV2PagedState extends State<ReaderV2Paged> {
+  final TransformationController _transformController =
+      TransformationController();
   TapDownDetails? _tapDown;
+  TapDownDetails? _doubleTapDown;
+  bool _isZoomed = false;
 
   @override
   void initState() {
@@ -37,8 +41,56 @@ class _ReaderV2PagedState extends State<ReaderV2Paged> {
     if (oldWidget.mode != widget.mode ||
         oldWidget.controller.session.traceId !=
             widget.controller.session.traceId) {
+      _resetZoom();
       WidgetsBinding.instance.addPostFrameCallback((_) => _restorePage());
     }
+  }
+
+  @override
+  void dispose() {
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  void _resetZoom() {
+    if (_transformController.value != Matrix4.identity()) {
+      _transformController.value = Matrix4.identity();
+    }
+    if (_isZoomed && mounted) {
+      setState(() => _isZoomed = false);
+    } else {
+      _isZoomed = false;
+    }
+  }
+
+  void _syncZoomState() {
+    final scale = _transformController.value.getMaxScaleOnAxis();
+    final zoomed = scale > 1.02;
+    if (!zoomed && scale != 1.0) {
+      _transformController.value = Matrix4.identity();
+    }
+    if (zoomed != _isZoomed && mounted) {
+      setState(() => _isZoomed = zoomed);
+    }
+  }
+
+  void _handleDoubleTap() {
+    if (_isZoomed) {
+      _resetZoom();
+      return;
+    }
+    const scale = 2.5;
+    final pos = _doubleTapDown?.localPosition;
+    final matrix = Matrix4.diagonal3Values(scale, scale, 1);
+    if (pos != null) {
+      matrix.setTranslationRaw(
+        -pos.dx * (scale - 1),
+        -pos.dy * (scale - 1),
+        0,
+      );
+    }
+    _transformController.value = matrix;
+    setState(() => _isZoomed = true);
   }
 
   void _restorePage() {
@@ -54,7 +106,7 @@ class _ReaderV2PagedState extends State<ReaderV2Paged> {
     if (details == null) return;
     final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
     final conf = ReaderConf.instance;
-    if (!conf.enableGesture) {
+    if (!conf.enableGesture || _isZoomed) {
       widget.reader.openOrCloseToolbar();
       return;
     }
@@ -77,14 +129,19 @@ class _ReaderV2PagedState extends State<ReaderV2Paged> {
       behavior: HitTestBehavior.opaque,
       onTapDown: (details) => _tapDown = details,
       onTap: _handleTap,
+      onDoubleTapDown: (details) => _doubleTapDown = details,
+      onDoubleTap: _handleDoubleTap,
       child: ColoredBox(
         color: Colors.black,
         child: PageView.builder(
           controller: widget.reader.pageController,
+          physics: _isZoomed ? const NeverScrollableScrollPhysics() : null,
           reverse: widget.mode.isReverse,
           itemCount: itemCount,
-          onPageChanged: (index) =>
-              widget.controller.setCurrentPage(doublePage ? index * 2 : index),
+          onPageChanged: (index) {
+            _resetZoom();
+            widget.controller.setCurrentPage(doublePage ? index * 2 : index);
+          },
           itemBuilder: (context, index) {
             final first = doublePage ? index * 2 : index;
             final indexes = <int>[
@@ -94,12 +151,20 @@ class _ReaderV2PagedState extends State<ReaderV2Paged> {
             final ordered = widget.mode.isReverse
                 ? indexes.reversed.toList(growable: false)
                 : indexes;
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final pageIndex in ordered)
-                  Expanded(child: _buildPage(pageIndex)),
-              ],
+            return InteractiveViewer(
+              transformationController: _transformController,
+              minScale: 1.0,
+              maxScale: 4.0,
+              panEnabled: _isZoomed,
+              scaleEnabled: true,
+              onInteractionEnd: (_) => _syncZoomState(),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final pageIndex in ordered)
+                    Expanded(child: _buildPage(pageIndex)),
+                ],
+              ),
             );
           },
         ),

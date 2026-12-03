@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
@@ -148,7 +149,22 @@ class _TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final completed = task.status == DownloadStatus.completed;
-    return ListTile(
+    return Slidable(
+      key: ValueKey('download-task-${task.id ?? task.chapterId}'),
+      endActionPane: ActionPane(
+        motion: const DrawerMotion(),
+        extentRatio: 0.25,
+        children: [
+          SlidableAction(
+            onPressed: (_) => _showDeleteChoices(context),
+            backgroundColor: context.colorScheme.error,
+            foregroundColor: context.colorScheme.onError,
+            icon: Icons.delete_outline_rounded,
+            label: '删除',
+          ),
+        ],
+      ),
+      child: ListTile(
       onTap: completed ? () => _openOffline(context) : null,
       title: Text(
         task.chapterTitle.isEmpty ? task.chapterId : task.chapterTitle,
@@ -218,6 +234,7 @@ class _TaskTile extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 

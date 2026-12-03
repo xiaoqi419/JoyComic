@@ -214,6 +214,7 @@ class ReaderProvider extends ChangeNotifier {
   /// 当前章节的图片 URL 列表。
   List<ReaderImage> _images = const [];
   List<ReaderImage> get images => _images;
+  String? _loadedChapterId;
 
   /// 双页模式下的图片分组缓存（每 2 张一组）。
   List<ReaderImage>? _multiPageImagesSource;
@@ -325,6 +326,7 @@ class ReaderProvider extends ChangeNotifier {
       if (!_isCurrentLoad(generation, chapterSnapshot)) return;
 
       _images = List<ReaderImage>.unmodifiable(images);
+      _loadedChapterId = chapterSnapshot.id;
       Log.i(
         'Reader loaded',
         'trace=$trace chapter=${chapterSnapshot.id} images=${_images.length} '
@@ -380,22 +382,10 @@ class ReaderProvider extends ChangeNotifier {
       comicId: id,
       episodeId: episodeId,
       config: config,
+      traceId: _traceId,
     );
 
-    // Rebuild JM transformer with the active load trace for correlated logs.
-    ReaderImageBytesTransformer? bytesTransformer = descriptor.bytesTransformer;
-    final transform = config?['transform'];
-    if (transform is Map && transform['type']?.toString() == 'jm') {
-      final transformEpisode = transform['episodeId']?.toString() ?? '';
-      final transformImageName = transform['imageName']?.toString() ?? '';
-      if (transformEpisode.isNotEmpty && transformImageName.isNotEmpty) {
-        bytesTransformer = jmReaderTransformer(
-          episodeId: transformEpisode,
-          imageName: transformImageName,
-          traceId: _traceId,
-        );
-      }
-    }
+    final bytesTransformer = descriptor.bytesTransformer;
 
     final isStructured =
         config?.containsKey('url') == true ||
@@ -474,6 +464,9 @@ class ReaderProvider extends ChangeNotifier {
     _hasPendingReadRecord = false;
     _chapter = target;
     _pageNo = 0;
+    _images = const [];
+    _multiPageImagesCache = null;
+    _loadedChapterId = null;
     notifyListeners();
     _scheduleReadRecordSave();
     // 切章后必须重置 PageController，否则 PageView 在新章节长度不足时会 clamp
@@ -512,7 +505,7 @@ class ReaderProvider extends ChangeNotifier {
       chapterId: _chapter.id,
       chapterTitle: _chapter.name,
       pageNo: _pageNo,
-      pageCount: _images.length,
+      pageCount: _loadedChapterId == _chapter.id ? _images.length : 0,
       updatedAt: updatedAt ?? DateTime.now().millisecondsSinceEpoch,
     );
   }
@@ -657,13 +650,17 @@ class ReaderProvider extends ChangeNotifier {
 
   // ============================ 翻页：Slider ============================
 
-  /// 底部工具栏 Slider 拖动回调。
+  /// 底部工具栏 Slider 拖动回调（传入屏幕页索引，双页模式需还原为原始单页索引）。
   void onSliderChanged(int index) {
-    onPageNoChanged(index);
+    final screenIndex = index < 0 ? 0 : index;
+    final rawIndex = _readMode.isDoublePage
+        ? (screenIndex * 2).clamp(0, _images.isEmpty ? 0 : _images.length - 1)
+        : screenIndex;
+    onPageNoChanged(rawIndex);
     if (_readMode.isVertical) {
-      _verticalScrollActions?.jumpToIndex(index);
-    } else {
-      _pageController.jumpToPage(index);
+      _verticalScrollActions?.jumpToIndex(rawIndex);
+    } else if (_pageController.hasClients) {
+      _pageController.jumpToPage(screenIndex);
     }
   }
 
@@ -705,7 +702,7 @@ class ReaderProvider extends ChangeNotifier {
   /// [HorizontalList] 翻页。
   void pageTurnForHorizontal([bool isTurnNext = true]) {
     void previousPage() {
-      if (_pageNo == 0) {
+      if (pageNo <= 0) {
         if (!isFirstChapter) {
           goPrevious();
         } else {
@@ -714,18 +711,20 @@ class ReaderProvider extends ChangeNotifier {
         return;
       }
 
+      if (!_pageController.hasClients) return;
       if (ReaderConf.instance.enablePageAnimation) {
         _pageController.previousPage(
           duration: const Duration(milliseconds: 200),
           curve: Curves.linear,
         );
       } else {
-        _pageController.jumpToPage(_pageController.page!.round() - 1);
+        final current = (_pageController.page ?? pageNo.toDouble()).round();
+        _pageController.jumpToPage((current - 1).clamp(0, pageCount - 1));
       }
     }
 
     void nextPage() {
-      if (_pageNo == pageCount - 1) {
+      if (pageCount <= 0 || pageNo >= pageCount - 1) {
         if (!isLastChapter) {
           goNext();
         } else {
@@ -735,13 +734,15 @@ class ReaderProvider extends ChangeNotifier {
         return;
       }
 
+      if (!_pageController.hasClients) return;
       if (ReaderConf.instance.enablePageAnimation) {
         _pageController.nextPage(
           duration: const Duration(milliseconds: 200),
           curve: Curves.linear,
         );
       } else {
-        _pageController.jumpToPage(_pageController.page!.round() + 1);
+        final current = (_pageController.page ?? pageNo.toDouble()).round();
+        _pageController.jumpToPage((current + 1).clamp(0, pageCount - 1));
       }
     }
 
@@ -801,7 +802,7 @@ class ReaderProvider extends ChangeNotifier {
   void _startPageTurnTimer() {
     turnPageTimer?.cancel();
     turnPageTimer = Timer.periodic(Duration(seconds: _interval), (timer) {
-      if (_loadingState == ReaderLoadState.loading) return;
+      if (_loadingState != ReaderLoadState.success) return;
       next();
     });
   }

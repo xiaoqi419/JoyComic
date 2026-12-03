@@ -1,7 +1,8 @@
-/// Featured home carousel with source-aware covers, shadows, and page dots.
+/// Featured home carousel powered by `carousel_slider`.
 library;
 
 import 'package:cached_network_image_ce/cached_network_image.dart';
+import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
@@ -13,55 +14,58 @@ import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
 
 class FeaturedCarousel extends StatefulWidget {
-  const FeaturedCarousel({super.key, required this.items, this.onTap});
+  const FeaturedCarousel({
+    super.key,
+    required this.items,
+    this.onTap,
+    this.autoPlay = true,
+  });
 
   final List<FeaturedItem> items;
   final void Function(FeaturedItem item)? onTap;
+  final bool autoPlay;
 
   @override
   State<FeaturedCarousel> createState() => _FeaturedCarouselState();
 }
 
 class _FeaturedCarouselState extends State<FeaturedCarousel> {
-  late final PageController _controller = PageController(viewportFraction: 0.90);
   int _currentPage = 0;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
+    final disableMotion = MediaQuery.disableAnimationsOf(context);
     final dotCount = widget.items.length.clamp(0, 8);
     final activeDot = _currentPage.clamp(0, dotCount > 0 ? dotCount - 1 : 0);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          height: 220,
-          child: PageView.builder(
-            controller: _controller,
-            padEnds: false,
-            itemCount: widget.items.length,
-            onPageChanged: (index) => setState(() => _currentPage = index),
-            itemBuilder: (_, index) {
-              final item = widget.items[index];
-              final leftPad = index == 0 ? AppSpacing.md : 0.0;
-              return Padding(
-                padding: EdgeInsets.only(left: leftPad, right: AppSpacing.sm),
-                child: _FeaturedCard(
-                  item: item,
-                  onTap: widget.onTap == null
-                      ? null
-                      : () => widget.onTap!(item),
-                ),
-              );
+        CarouselSlider.builder(
+          itemCount: widget.items.length,
+          options: CarouselOptions(
+            height: 220,
+            viewportFraction: 0.90,
+            enlargeCenterPage: true,
+            enlargeFactor: 0.12,
+            enableInfiniteScroll: widget.items.length > 1,
+            autoPlay: widget.autoPlay && widget.items.length > 1 && !disableMotion,
+            autoPlayInterval: const Duration(seconds: 5),
+            onPageChanged: (index, _) {
+              if (mounted) setState(() => _currentPage = index);
             },
           ),
+          itemBuilder: (_, index, _) {
+            final item = widget.items[index];
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: _FeaturedCard(
+                item: item,
+                onTap: widget.onTap == null ? null : () => widget.onTap!(item),
+              ),
+            );
+          },
         ),
         if (dotCount > 1) ...[
           const SizedBox(height: AppSpacing.sm),

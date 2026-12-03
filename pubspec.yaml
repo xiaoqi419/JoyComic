@@ -84,6 +84,11 @@ dependencies:
   webview_flutter_android: ^4.13.0
   webview_flutter_wkwebview: ^3.26.0
   cupertino_native_better: ^2.17.0
+  skeletonizer: ^3.0.0
+  easy_refresh: ^3.5.1
+  flutter_slidable: ^4.0.3
+  carousel_slider: ^5.1.2
+  flutter_native_splash: ^2.4.4
 
 dev_dependencies:
   flutter_test:
@@ -95,6 +100,15 @@ flutter_launcher_icons:
   ios: true
   image_path: "assets/app.jpg"
   remove_alpha_ios: true
+
+flutter_native_splash:
+  android: false
+  ios: true
+  web: false
+  background_image: "assets/splash_bg_light.png"
+  background_image_dark: "assets/splash_bg_dark.png"
+  ios_content_mode: scaleAspectFill
+  fullscreen: true
 
 flutter:
   uses-material-design: true

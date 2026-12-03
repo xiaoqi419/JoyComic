@@ -33,10 +33,11 @@ workflows:
           /usr/libexec/PlistBuddy -c "Delete :FLTEnableImpeller" ios/Runner/Info.plist 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :FLTEnableImpeller bool false" ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Print :FLTEnableImpeller" ios/Runner/Info.plist
-      - name: Generate app icons
+      - name: Generate app icons and splash
         script: |
           flutter pub get
           dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
       - name: Install dependencies
         script: flutter pub get
       - name: Build unsigned IPA

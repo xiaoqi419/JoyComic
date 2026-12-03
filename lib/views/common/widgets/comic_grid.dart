@@ -1,6 +1,7 @@
 /// Reusable comic grid with refresh and guarded load-more hooks.
 library;
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
@@ -69,11 +70,14 @@ class _ComicGridState extends State<ComicGrid> {
             AppSpacing.md * 2 -
             AppSpacing.sm * (widget.crossAxisCount - 1)) /
         widget.crossAxisCount;
-    Widget grid = GridView.builder(
+    final useEasyRefresh =
+        !widget.shrinkWrap &&
+        (widget.onRefresh != null || widget.onLoadMore != null);
+    final Widget grid = GridView.builder(
       shrinkWrap: widget.shrinkWrap,
       physics:
           widget.physics ??
-          (widget.onRefresh == null
+          (widget.onRefresh == null && !useEasyRefresh
               ? null
               : const AlwaysScrollableScrollPhysics()),
       padding:
@@ -118,11 +122,14 @@ class _ComicGridState extends State<ComicGrid> {
       },
     );
 
-    final refresh = widget.onRefresh;
-    if (refresh != null) {
-      grid = RefreshIndicator(
-        color: context.colorScheme.primary,
-        onRefresh: refresh,
+    if (useEasyRefresh) {
+      return EasyRefresh(
+        header: widget.onRefresh == null ? null : const CupertinoHeader(),
+        footer: widget.onLoadMore == null ? null : const CupertinoFooter(),
+        onRefresh: widget.onRefresh,
+        onLoad: widget.hasMore && widget.onLoadMore != null
+            ? () async => widget.onLoadMore!()
+            : null,
         child: grid,
       );
     }

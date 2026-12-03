@@ -1,6 +1,8 @@
 /// 阅读器领域的“漫画阅读态” DTO。
 library;
 
+import 'dart:io';
+
 import '../../../comic_source/detail_models.dart';
 import '../../../database/read_record_helper.dart';
 import '../../../foundation/download_task.dart';
@@ -86,6 +88,12 @@ class ComicState {
     if (task.status != DownloadStatus.completed ||
         task.localPagePaths.length != task.pageUrls.length) {
       throw StateError('Only a completed download can be opened offline');
+    }
+    for (final path in task.localPagePaths) {
+      final file = File(path);
+      if (file.existsSync() && file.lengthSync() <= 0) {
+        throw StateError('本地离线文件为空或已损坏，请重新下载');
+      }
     }
     final chapter = ReaderChapter(
       id: task.chapterId,

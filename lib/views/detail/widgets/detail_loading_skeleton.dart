@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
@@ -30,9 +31,15 @@ class DetailLoadingSkeleton extends StatelessWidget {
           sectionSpacing: AppSpacing.md,
         );
 
-        return SingleChildScrollView(
-          physics: const NeverScrollableScrollPhysics(),
-          child: Column(
+        return Skeletonizer(
+          enabled: true,
+          effect: ShimmerEffect(
+            baseColor: context.semanticColors.shimmerBase,
+            highlightColor: context.semanticColors.shimmerHighlight,
+          ),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
@@ -159,6 +166,7 @@ class DetailLoadingSkeleton extends StatelessWidget {
               ),
             ],
           ),
+        ),
         );
       },
     );

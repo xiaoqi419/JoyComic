@@ -5,6 +5,7 @@
 /// reader without duplicating scramble logic.
 library;
 
+import 'image_transformer_registry.dart';
 import 'reader_image_provider.dart';
 
 /// Immutable image load contract for network (or file) comic images.
@@ -34,6 +35,7 @@ class SourceAwareImageDescriptor {
     required String episodeId,
     Map<String, dynamic>? config,
     Map<String, dynamic>? thumbnailHeaders,
+    String? traceId,
   }) {
     final key = imageKey.trim();
     if (key.isEmpty) {
@@ -76,18 +78,10 @@ class SourceAwareImageDescriptor {
       }
     }
 
-    ReaderImageBytesTransformer? bytesTransformer;
-    final transform = config?['transform'];
-    if (transform is Map && transform['type']?.toString() == 'jm') {
-      final transformEpisode = transform['episodeId']?.toString() ?? '';
-      final transformImageName = transform['imageName']?.toString() ?? '';
-      if (transformEpisode.isNotEmpty && transformImageName.isNotEmpty) {
-        bytesTransformer = jmReaderTransformer(
-          episodeId: transformEpisode,
-          imageName: transformImageName,
-        );
-      }
-    }
+    final bytesTransformer = ImageTransformerRegistry.resolve(
+      config?['transform'],
+      traceId: traceId,
+    );
 
     return SourceAwareImageDescriptor(
       url: url,

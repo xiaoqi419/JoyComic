@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:joycomic/views/reader/utils/image_transformer_registry.dart';
 import 'package:joycomic/views/reader/utils/reader_image_provider.dart';
 import 'package:joycomic/views/reader/utils/source_aware_image.dart';
 
@@ -190,5 +191,54 @@ void main() {
       ReaderDiagnostics.redactUrl('path/img.webp?token=secret&sig=abc'),
       isNot(contains('sig=abc')),
     );
+  });
+
+  test('ImageTransformerRegistry resolves custom registered transformers with traceId', () async {
+    addTearDown(ImageTransformerRegistry.resetToBuiltIns);
+
+    String? capturedTraceId;
+    ImageTransformerRegistry.register('custom_xor', (params, {traceId}) {
+      capturedTraceId = traceId;
+      final key = (params['key'] as int?) ?? 0;
+      return (bytes) async => Uint8List.fromList(
+            <int>[for (final b in bytes) b ^ key],
+          );
+    });
+
+    final descriptor = SourceAwareImageDescriptor.resolve(
+      imageKey: 'https://cdn.example/page/1.png',
+      comicId: 'comic-custom',
+      episodeId: 'ep-1',
+      traceId: 'trace-123',
+      config: <String, dynamic>{
+        'url': 'https://cdn.example/page/1.png',
+        'transform': <String, dynamic>{
+          'type': 'custom_xor',
+          'key': 0x5A,
+        },
+      },
+    );
+
+    expect(capturedTraceId, 'trace-123');
+    expect(descriptor.bytesTransformer, isNotNull);
+    final decoded = await descriptor.bytesTransformer!(
+      Uint8List.fromList(<int>[0x5B, 0x59]),
+    );
+    expect(decoded, Uint8List.fromList(<int>[0x01, 0x03]));
+  });
+
+  test('ImageTransformerRegistry returns null for unknown transform types', () {
+    final descriptor = SourceAwareImageDescriptor.resolve(
+      imageKey: 'https://cdn.example/page/1.png',
+      comicId: 'comic-unknown',
+      episodeId: 'ep-1',
+      traceId: 'trace-404',
+      config: <String, dynamic>{
+        'url': 'https://cdn.example/page/1.png',
+        'transform': <String, dynamic>{'type': 'unregistered_type'},
+      },
+    );
+
+    expect(descriptor.bytesTransformer, isNull);
   });
 }

@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
@@ -165,8 +166,8 @@ class _HomePageState extends State<HomePage> {
       backgroundColor: context.pageBackground,
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
-          color: context.colorScheme.primary,
+        child: EasyRefresh(
+          header: const CupertinoHeader(),
           onRefresh: _loadHome,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),

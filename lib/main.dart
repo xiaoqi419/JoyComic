@@ -1,5 +1,6 @@
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:go_router/go_router.dart';
 
 import 'comic_source/built_in/registrar.dart';
@@ -37,19 +38,24 @@ import 'views/video/video_page.dart';
 import 'views/video/video_player_page.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Log.initialize();
-  // JM recombined pages decode to multi‑MB bitmaps; keep more live frames so
-  // vertical continuous mode does not thrash ImageCache mid-scroll (black tiles).
-  final imageCache = PaintingBinding.instance.imageCache;
-  imageCache.maximumSize = 200;
-  imageCache.maximumSizeBytes = 400 << 20; // 400 MiB
-  await AppData.instance.init();
-  await JoyDatabase.instance.initialize();
-  FavoriteNotifier.instance.loadFromDb();
-  registerBuiltInSources();
-  await ComicSource.init(AppData.instance.enabledSources);
-  await DownloadManager.instance.initialize();
+  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+  try {
+    await Log.initialize();
+    // JM recombined pages decode to multi‑MB bitmaps; keep more live frames so
+    // vertical continuous mode does not thrash ImageCache mid-scroll (black tiles).
+    final imageCache = PaintingBinding.instance.imageCache;
+    imageCache.maximumSize = 200;
+    imageCache.maximumSizeBytes = 400 << 20; // 400 MiB
+    await AppData.instance.init();
+    await JoyDatabase.instance.initialize();
+    FavoriteNotifier.instance.loadFromDb();
+    registerBuiltInSources();
+    await ComicSource.init(AppData.instance.enabledSources);
+    await DownloadManager.instance.initialize();
+  } finally {
+    FlutterNativeSplash.remove();
+  }
   runApp(const JoyComicApp());
 }
 

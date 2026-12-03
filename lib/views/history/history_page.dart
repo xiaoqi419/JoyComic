@@ -1,7 +1,9 @@
 /// 本地阅读历史页。
 library;
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
@@ -128,7 +130,8 @@ class _HistoryPageState extends State<HistoryPage> {
               title: '暂无阅读历史',
               subtitle: '开始阅读后，进度会自动保存在这里',
             )
-          : RefreshIndicator(
+          : EasyRefresh(
+              header: const CupertinoHeader(),
               onRefresh: () async => _controller.load(),
               child: ListView.separated(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -186,22 +189,34 @@ class _HistoryCard extends StatelessWidget {
         ? record.chapterId
         : '全本';
 
-    return Dismissible(
+    return Slidable(
       key: ValueKey('${record.source}:${record.comic}'),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: AppSpacing.lg),
-        decoration: BoxDecoration(
-          color: context.colorScheme.error,
-          borderRadius: AppRadius.brLg,
-        ),
-        child: Icon(
-          Icons.delete_outline_rounded,
-          color: context.colorScheme.onError,
-        ),
+      endActionPane: ActionPane(
+        motion: const DrawerMotion(),
+        extentRatio: 0.44,
+        children: [
+          SlidableAction(
+            onPressed: (_) => onDetail(),
+            backgroundColor: context.colorScheme.secondaryContainer,
+            foregroundColor: context.colorScheme.onSecondaryContainer,
+            icon: Icons.info_outline_rounded,
+            label: '详情',
+            borderRadius: const BorderRadius.horizontal(
+              left: Radius.circular(AppRadius.lg),
+            ),
+          ),
+          SlidableAction(
+            onPressed: (_) => onDelete(),
+            backgroundColor: context.colorScheme.error,
+            foregroundColor: context.colorScheme.onError,
+            icon: Icons.delete_outline_rounded,
+            label: '删除',
+            borderRadius: const BorderRadius.horizontal(
+              right: Radius.circular(AppRadius.lg),
+            ),
+          ),
+        ],
       ),
-      onDismissed: (_) => onDelete(),
       child: Material(
         color: context.surfaceColor,
         borderRadius: AppRadius.brLg,
