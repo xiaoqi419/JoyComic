@@ -69,15 +69,7 @@ JmComicInfo? parseJmComicInfoResponse(Object? rawData, {required String id}) {
   };
   final epNames = <String>[for (final chapter in parsedChapters) chapter.title];
 
-  final images = <String>[];
-  for (final rawImage in _jmImageValues(data['images'])) {
-    final image = switch (rawImage) {
-      String value => value.trim(),
-      Map value => jsonString(jsonMap(value)['image']).trim(),
-      _ => '',
-    };
-    if (image.isNotEmpty) images.add(image);
-  }
+  final images = parseJmImageNames(data['images']);
 
   final categories = <String>[];
   for (final key in const <String>['category', 'category_sub']) {
@@ -156,6 +148,28 @@ JmComicInfo? parseJmComicInfoResponse(Object? rawData, {required String id}) {
     categories: categories,
     chapters: effectiveChapters,
   );
+}
+
+/// Extracts non-empty JM page image names or URLs from strings or maps.
+List<String> parseJmImageNames(Object? rawImages) {
+  final images = <String>[];
+  for (final rawImage in _jmImageValues(rawImages)) {
+    final image = switch (rawImage) {
+      String value => value.trim(),
+      Map value => _extractJmMapImage(jsonMap(value)),
+      _ => '',
+    };
+    if (image.isNotEmpty) images.add(image);
+  }
+  return images;
+}
+
+String _extractJmMapImage(Map<String, dynamic> map) {
+  for (final key in const <String>['image', 'url', 'src', 'path', 'name']) {
+    final candidate = jsonString(map[key]).trim();
+    if (candidate.isNotEmpty) return candidate;
+  }
+  return '';
 }
 
 Iterable<Object?> _jmImageValues(Object? value) {

@@ -1354,28 +1354,70 @@ class JmNetwork {
 
   /// 章节内文图文件名列表（图片重组用 scrambleId 与 bookId 由调用方推算）。
   ///
-  /// 未购买精品专辑时 chapter 仍通常返回完整 images；若为空则用 [pageHint]
-  ///（来自 album.total_photos）按 `00001.webp` 顺序拼 CDN 路径。
-  Future<Res<List<String>>> getChapter(String id, {int? pageHint}) async {
+  /// 未购买精品专辑或部分分章 `/chapter` 返回空图/异常时，依次回退到
+  /// [pageHint]、章节对应 `/album` 内联图列表或 `total_photos` 顺序 CDN 路径。
+  Future<Res<List<String>>> getChapter(
+    String id, {
+    int? pageHint,
+    bool allowAlbumFallback = true,
+  }) async {
+    Future<Res<List<String>>?> resolveFallback({int? extraHint}) async {
+      final effectiveHint = (pageHint != null && pageHint > 0)
+          ? pageHint
+          : extraHint;
+      final sequential = _cdnSequentialPages(id, effectiveHint);
+      if (sequential != null) return Res(sequential);
+      if (allowAlbumFallback) {
+        final album = await getComicInfo(id);
+        if (!album.error) {
+          if (album.data.images.isNotEmpty) {
+            return Res(
+              _resolveJmPageImages(
+                album.data.images,
+                id,
+                _effectiveImageBaseUrl(),
+              ),
+            );
+          }
+          final albumSequential = _cdnSequentialPages(
+            id,
+            album.data.totalPhotos,
+          );
+          if (albumSequential != null) return Res(albumSequential);
+        }
+      }
+      return null;
+    }
+
     final res = await get(
       '$baseUrl/chapter?id=$id',
       cacheTtl: const Duration(minutes: 1),
     );
     if (res.error) {
-      final fallback = _cdnSequentialPages(id, pageHint);
-      if (fallback != null) return Res(fallback);
+      final fallback = await resolveFallback();
+      if (fallback != null) return fallback;
       return Res(null, errorMessage: res.errorMessage);
     }
     final rawData = res.data;
     if (rawData is! Map) {
-      final fallback = _cdnSequentialPages(id, pageHint);
-      if (fallback != null) return Res(fallback);
+      final fallback = await resolveFallback();
+      if (fallback != null) return fallback;
       return const Res(null, errorMessage: '章节内容解析失败');
     }
-    final names = jsonStringList(jsonMap(rawData)['images']);
+    final chapterMap = jsonMap(rawData);
+    final names = parseJmImageNames(chapterMap['images']);
+    final parsedChapterCount = tryJsonCount(
+      chapterMap['total_photos'] ??
+          chapterMap['totalPhotos'] ??
+          chapterMap['photo_count'],
+    );
+    final chapterHint =
+        parsedChapterCount != null && parsedChapterCount > 0
+        ? parsedChapterCount
+        : null;
     if (names.isEmpty) {
-      final fallback = _cdnSequentialPages(id, pageHint);
-      if (fallback != null) return Res(fallback);
+      final fallback = await resolveFallback(extraHint: chapterHint);
+      if (fallback != null) return fallback;
       return const Res(null, errorMessage: '章节图片为空');
     }
     return Res(_resolveJmPageImages(names, id, _effectiveImageBaseUrl()));
@@ -1384,7 +1426,7 @@ class JmNetwork {
   /// 优先返回详情接口内联页；冷缓存先刷新详情，再按需回退章节端点。
   ///
   /// 付费未购精品常见：album.images 为空但 chapter 有图、CDN 可直读。
-  /// 本方法保证只要 chapter 或 total_photos 可用就能返回完整页 URL 列表。
+  /// 本方法保证只要 chapter、album 或 total_photos 可用就能返回完整页 URL 列表。
   Future<Res<List<String>>> getComicPages(
     String comicId,
     String? chapterId,
@@ -1393,9 +1435,16 @@ class JmNetwork {
         ? comicId
         : chapterId;
 
-    // Multi-chapter: go straight to the chapter endpoint for that ep id.
+    // Multi-chapter: reuse cached inline pages if present, otherwise hit
+    // /chapter with /album fallback when /chapter fails or returns empty.
     if (ep != comicId) {
-      return getChapter(ep);
+      final cachedInline = _takeCachedInlinePages(ep);
+      if (cachedInline != null && cachedInline.isNotEmpty) {
+        return Res(
+          _resolveJmPageImages(cachedInline, ep, _effectiveImageBaseUrl()),
+        );
+      }
+      return getChapter(ep, allowAlbumFallback: true);
     }
 
     var inlinePages = _takeCachedInlinePages(comicId);
@@ -1404,7 +1453,7 @@ class JmNetwork {
       final detail = await getComicInfo(comicId);
       if (detail.error) {
         // Album failed — still try chapter / CDN for this id.
-        return getChapter(comicId);
+        return getChapter(comicId, allowAlbumFallback: false);
       }
       totalPhotosHint = detail.data.totalPhotos;
       inlinePages = _takeCachedInlinePages(comicId);
@@ -1417,7 +1466,11 @@ class JmNetwork {
     }
 
     // Empty inline (typical unpaid premium): chapter API + sequential CDN.
-    return getChapter(comicId, pageHint: totalPhotosHint);
+    return getChapter(
+      comicId,
+      pageHint: totalPhotosHint,
+      allowAlbumFallback: false,
+    );
   }
 
   String _effectiveImageBaseUrl() =>

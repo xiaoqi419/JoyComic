@@ -420,12 +420,20 @@ class DetailViewModel extends ChangeNotifier {
   Future<SourceAwareImageDescriptor?> loadChapterThumbnailDescriptor(
     ComicChapter chapter,
   ) {
-    return _chapterThumbnailRequests.putIfAbsent(
-      chapter.id,
-      () => _thumbnailPool.withResource(
-        () => _loadChapterThumbnailDescriptor(chapter),
-      ),
-    );
+    return _chapterThumbnailRequests.putIfAbsent(chapter.id, () async {
+      try {
+        final descriptor = await _thumbnailPool.withResource(
+          () => _loadChapterThumbnailDescriptor(chapter),
+        );
+        if (descriptor == null) {
+          _chapterThumbnailRequests.remove(chapter.id);
+        }
+        return descriptor;
+      } catch (_) {
+        _chapterThumbnailRequests.remove(chapter.id);
+        rethrow;
+      }
+    });
   }
 
   /// Back-compat alias used only by tests that still call the old name.
