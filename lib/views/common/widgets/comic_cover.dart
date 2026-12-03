@@ -11,9 +11,9 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
+import '../../../network/jm/jm_image.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_shadows.dart';
-import '../../../network/jm/jm_image.dart';
 import '../../reader/utils/reader_image_provider.dart';
 
 class ComicCover extends StatelessWidget {
@@ -48,6 +48,9 @@ class ComicCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final height = width / aspectRatio;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final decodeWidthPx = (width * dpr).round().clamp(120, 720);
+
     return Container(
       width: width,
       height: height,
@@ -64,13 +67,13 @@ class ComicCover extends StatelessWidget {
                 ? Border.all(color: context.hairlineBorderColor, width: 0.75)
                 : null,
           ),
-          child: _image(height),
+          child: _image(height, decodeWidthPx),
         ),
       ),
     );
   }
 
-  Widget _image(double height) {
+  Widget _image(double height, int decodeWidthPx) {
     if (url == null || url!.isEmpty) {
       return placeholder ?? _Skeleton(height: height);
     }
@@ -78,30 +81,47 @@ class ComicCover extends StatelessWidget {
       return Image.file(
         File(url!),
         fit: fit,
+        cacheWidth: decodeWidthPx,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, __, ___) => _Fallback(height),
       );
     }
     if (isJmImageUrl(url!)) {
-      return Image(
-        image: readerImageProvider(
-          url: url!,
-          cacheKey: 'cover|$url',
-          fallbackUrls: jmImageUrlCandidates(url!),
-          headers: headers?.map(
-            (key, value) => MapEntry(key, value.toString()),
-          ),
+      final resolved = resolveJmCoverUrls(url!);
+      final provider = readerImageProvider(
+        url: resolved.primaryUrl,
+        cacheKey: jmCoverCacheKey(url!),
+        fallbackUrls: resolved.fallbackUrls,
+        headers: headers?.map(
+          (key, value) => MapEntry(key, value.toString()),
         ),
+      );
+      return Image(
+        image: ResizeImage.resizeIfNeeded(decodeWidthPx, null, provider),
         fit: fit,
+        gaplessPlayback: true,
         width: double.infinity,
         height: double.infinity,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded) return child;
+          return AnimatedOpacity(
+            opacity: frame == null ? 0.0 : 1.0,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            child: child,
+          );
+        },
         errorBuilder: (_, __, ___) => _Fallback(height),
       );
     }
     return CachedNetworkImage(
       imageUrl: url!,
       httpHeaders: headers?.cast<String, String>(),
+      memCacheWidth: decodeWidthPx,
+      maxWidthDiskCache: 600,
+      fadeInDuration: const Duration(milliseconds: 120),
+      fadeOutDuration: const Duration(milliseconds: 80),
       fit: fit,
       width: double.infinity,
       height: double.infinity,
@@ -111,7 +131,7 @@ class ComicCover extends StatelessWidget {
   }
 }
 
-/// 加载占位骨架（品牌紫微光渐变扫过）。
+/// 加载占位底板（加载中展示中性纸面色块，不显示损坏图标）。
 class _Skeleton extends StatelessWidget {
   const _Skeleton({required this.height});
   final double height;
@@ -122,13 +142,6 @@ class _Skeleton extends StatelessWidget {
       width: double.infinity,
       height: height,
       color: context.elevatedSurfaceColor,
-      child: Center(
-        child: Icon(
-          Icons.broken_image_outlined,
-          size: 24,
-          color: context.disabledTextColor,
-        ),
-      ),
     );
   }
 }
@@ -142,12 +155,12 @@ class _Fallback extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: height,
-      color: context.surfaceColor,
+      color: context.elevatedSurfaceColor,
       child: Center(
         child: Icon(
-          Icons.image_not_supported_outlined,
+          Icons.broken_image_outlined,
           size: 24,
-          color: context.disabledTextColor,
+          color: context.tertiaryTextColor,
         ),
       ),
     );

@@ -33,6 +33,7 @@ class MainScaffold extends StatefulWidget {
 class _MainScaffoldState extends State<MainScaffold> {
   static bool _startupUpdateChecked = false;
   int _index = 0;
+  final Set<int> _activatedTabs = <int>{0};
 
   @override
   void initState() {
@@ -100,7 +101,12 @@ class _MainScaffoldState extends State<MainScaffold> {
           Positioned.fill(
             child: IndexedStack(
               index: _index,
-              children: [for (final t in _tabs) t.page],
+              children: [
+                for (var i = 0; i < _tabs.length; i++)
+                  _activatedTabs.contains(i)
+                      ? _tabs[i].page
+                      : const SizedBox.shrink(),
+              ],
             ),
           ),
           Positioned(
@@ -112,7 +118,10 @@ class _MainScaffoldState extends State<MainScaffold> {
               child: _AdaptiveLiquidTabBar(
                 tabs: _tabs,
                 index: _index,
-                onTap: (i) => setState(() => _index = i),
+                onTap: (i) => setState(() {
+                  _index = i;
+                  _activatedTabs.add(i);
+                }),
                 onSearchTap: _openSearch,
               ),
             ),

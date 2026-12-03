@@ -98,18 +98,49 @@ class _HomePageState extends State<HomePage> {
     final sources = ComicSource.sources
         .where((source) => source.loadHomeSections != null)
         .toList(growable: false);
+    if (sources.isEmpty) {
+      if (mounted && _requestGeneration.accepts(generation)) {
+        setState(() {
+          _sourceResults = const [];
+          _retryingSources.clear();
+          _loading = false;
+        });
+      }
+      return;
+    }
+
     if (mounted) {
       setState(() {
         _loading = true;
         _retryingSources.clear();
       });
     }
-    final results = await Future.wait(sources.map(_loadSource));
-    if (!mounted || !_requestGeneration.accepts(generation)) return;
-    setState(() {
-      _sourceResults = results;
-      _loading = false;
-    });
+
+    final slotOrder = <String, int>{
+      for (var i = 0; i < sources.length; i++) sources[i].key: i,
+    };
+    final completedByKey = <String, HomeSourceResult>{};
+
+    await Future.wait([
+      for (final source in sources)
+        _loadSource(source).then((result) {
+          if (!mounted || !_requestGeneration.accepts(generation)) return;
+          completedByKey[source.key] = result;
+          final ordered = <HomeSourceResult>[
+            for (final s in sources)
+              if (completedByKey.containsKey(s.key)) completedByKey[s.key]!,
+          ]..sort(
+              (a, b) =>
+                  (slotOrder[a.sourceKey] ?? 0).compareTo(
+                    slotOrder[b.sourceKey] ?? 0,
+                  ),
+            );
+          setState(() {
+            _sourceResults = ordered;
+            _loading = false;
+          });
+        }),
+    ]);
   }
 
   Future<void> _retrySource(String sourceKey) async {

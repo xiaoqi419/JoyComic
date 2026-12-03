@@ -14,6 +14,8 @@ const jmDefaultImageBaseUrl = 'https://cdn-msp3.jmapiproxy1.cc';
 /// Built-in JM image bases used only as transport fallbacks. The active base
 /// remains controlled by [jmBaseUrl] and the source settings state.
 const jmImageFallbackBases = <String>[
+  'https://cdn-msp2.jmapiproxy3.cc',
+  'https://cdn-msp2.comic18j-fufi.com',
   'https://cdn-msp3.jmapiproxy1.cc',
   'https://cdn-msp.jmapiproxy3.cc',
   'https://cdn-msp2.jmapiproxy2.cc',
@@ -127,4 +129,59 @@ bool isJmImageHost(String host) {
 bool isJmImageUrl(String value) {
   final uri = Uri.tryParse(value.trim());
   return uri != null && uri.host.isNotEmpty && isJmImageHost(uri.host);
+}
+
+/// Host-agnostic cache key so JM covers stay cached across CDN switches.
+String jmCoverCacheKey(String url) {
+  final trimmed = url.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.path.isEmpty) return 'cover|jm|$trimmed';
+  final query = uri.hasQuery ? '?${uri.query}' : '';
+  return 'cover|jm|${uri.path}$query';
+}
+
+/// Resolves primary URL (preferring the fastest active [jmBaseUrl]) and
+/// deduplicated fallback mirror URLs for a JM cover image.
+({String primaryUrl, List<String> fallbackUrls}) resolveJmCoverUrls(
+  String rawUrl,
+) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) {
+    return (primaryUrl: '', fallbackUrls: const <String>[]);
+  }
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.host.isEmpty ||
+      !isJmImageHost(uri.host)) {
+    return (primaryUrl: trimmed, fallbackUrls: const <String>[]);
+  }
+
+  final preferredUri = Uri.tryParse(resolveJmImageBaseUrl(jmBaseUrl));
+  final primaryUri = (preferredUri != null &&
+          (preferredUri.scheme == 'http' || preferredUri.scheme == 'https') &&
+          preferredUri.host.isNotEmpty)
+      ? uri.replace(
+          scheme: preferredUri.scheme,
+          host: preferredUri.host,
+          port: preferredUri.hasPort ? preferredUri.port : null,
+        )
+      : uri;
+  final primaryUrl = primaryUri.toString();
+
+  final candidates = jmImageUrlCandidates(
+    trimmed,
+    additionalBases: <String>[primaryUri.origin],
+  );
+  final seen = <String>{primaryUrl};
+  final fallbackUrls = <String>[];
+  for (final candidate in candidates) {
+    if (seen.add(candidate)) {
+      fallbackUrls.add(candidate);
+    }
+  }
+  return (
+    primaryUrl: primaryUrl,
+    fallbackUrls: List<String>.unmodifiable(fallbackUrls),
+  );
 }
