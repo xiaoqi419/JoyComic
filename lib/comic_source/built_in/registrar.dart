@@ -1,18 +1,16 @@
 /// 内置源注册入口。
 ///
-/// 在 app 启动早期、源初始化之前调用 [registerBuiltInSources]，把哔咔与禁漫
-/// 的构造器注入到 [ComicSource.builtInMap]，供 [ComicSource.init] 按启用项加载。
+/// 在 app 启动早期、源初始化之前调用 [registerBuiltInSources]，通过
+/// [SourceRegistry] 注册所有原生适配器，并保留对 [ComicSource.builtInMap] 的兼容。
 library;
 
-import '../comic_source.dart';
-import 'jm.dart';
-import 'picacg.dart';
+import '../source_registry.dart';
+import 'native_adapters.dart';
 
-/// 登记所有内置源。必须在 [ComicSource.init] 之前调用。
+/// 登记所有内置源适配器。必须在 [ComicSource.init] 之前调用。
 void registerBuiltInSources() {
-  ComicSource.builtInMap
-    ..['picacg'] = buildPicacgSource
-    ..['jm'] = buildJmSource;
+  SourceRegistry.registerAdapter(const PicacgSourceAdapter());
+  SourceRegistry.registerAdapter(const JmSourceAdapter());
 }
 
 /// 默认启用的内置源 key 列表。

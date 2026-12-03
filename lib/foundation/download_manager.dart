@@ -11,9 +11,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../comic_source/comic_source.dart';
 import '../database/download_helper.dart';
-import '../network/jm/jm_network.dart' show jmScrambleId;
+import '../views/reader/utils/image_transformer_registry.dart';
 import 'download_task.dart';
-import 'jm_image_recombine.dart';
 import 'log.dart';
 
 typedef DownloadSourceResolver = ComicSource? Function(String sourceKey);
@@ -417,7 +416,10 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
         final temporary = File('${target.path}.tmp');
         await _assertManagedPath(target.path);
         await _assertManagedPath(temporary.path);
-        if (task.sourceKey.toLowerCase() == 'jm') {
+        final bytesTransformer = ImageTransformerRegistry.resolve(
+          config?['transform'],
+        );
+        if (bytesTransformer != null) {
           final response = await _dio.request<List<int>>(
             requestUrl,
             options: Options(
@@ -433,21 +435,8 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
             throw StateError('图片 ${index + 1} 返回空数据');
           }
           final rawBytes = data is Uint8List ? data : Uint8List.fromList(data);
-          // Extensionless picture name — same key the scramble MD5 uses online.
-          final segments = Uri.tryParse(url)?.pathSegments;
-          final pathName = (segments != null && segments.isNotEmpty)
-              ? segments.last
-              : p.basename(url);
-          final imageName = p.basenameWithoutExtension(pathName);
-          final recombined = pathName.toLowerCase().endsWith('.gif')
-              ? rawBytes
-              : await JmRecombine.recombine(
-                  rawBytes,
-                  task.chapterId,
-                  jmScrambleId,
-                  imageName,
-                );
-          await temporary.writeAsBytes(recombined, flush: true);
+          final transformed = await bytesTransformer(rawBytes);
+          await temporary.writeAsBytes(transformed, flush: true);
         } else {
           final response = await _dio.request<ResponseBody>(
             requestUrl,

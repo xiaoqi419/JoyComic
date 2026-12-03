@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'comic_source/built_in/registrar.dart';
 import 'comic_source/comic_source.dart';
+import 'comic_source/source_registry.dart';
 import 'database/favorites_helper.dart';
 import 'database/joy_database.dart';
 import 'foundation/download_manager.dart';
@@ -51,6 +52,7 @@ Future<void> main() async {
     await JoyDatabase.instance.initialize();
     FavoriteNotifier.instance.loadFromDb();
     registerBuiltInSources();
+    await SourceRegistry.loadPersistedRules(AppData.instance.prefs);
     await ComicSource.init(AppData.instance.enabledSources);
     await DownloadManager.instance.initialize();
   } finally {
