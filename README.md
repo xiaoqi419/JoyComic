@@ -128,9 +128,9 @@ test/             Unit and widget tests
 
 ## 🤝 Acknowledgements
 
-This project referenced the following open-source projects during development. Sincere thanks to their authors:
+JoyComic is an independent, original project. It is **not a fork** of any existing repository, and no source code was copied or vendored from the projects below. Their protocols, architecture and implementation approaches were studied as references during development, and JoyComic reimplements everything in its own code. Sincere thanks to the authors for making their work public:
 
-- **[PicaComic](https://github.com/Pacalini/PicaComic)** — multi-source contract architecture, Bika protocol and network-layer design reference.
+- **[PicaComic](https://github.com/Pacalini/PicaComic)** — multi-source contract architecture, Bika protocol and network-layer design reference. Maintained fork of [wgh136/PicaComic](https://github.com/wgh136/PicaComic) by [nyne](https://github.com/wgh136); both are MIT-licensed.
 - **[haka_comic](https://github.com/raoxwup/haka_comic)** — reader canvas rendering path, JM image descrambling and reading-interaction reference.
 
 Thanks also to:

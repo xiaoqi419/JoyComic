@@ -128,9 +128,9 @@ test/             单元测试与组件测试
 
 ## 🤝 致谢
 
-本项目在开发过程中参考了以下开源项目，在此向其作者致以诚挚谢意：
+JoyComic 是独立原创项目，**不是任何仓库的 fork**，也未从下述项目复制或内置任何源代码。开发过程中参考了它们的协议、架构与实现思路，具体代码均由本项目自行实现。感谢作者公开分享工作成果：
 
-- **[PicaComic](https://github.com/Pacalini/PicaComic)** — 多源契约架构、哔咔协议与网络层设计参考。
+- **[PicaComic](https://github.com/Pacalini/PicaComic)** — 多源契约架构、哔咔协议与网络层设计参考。该项目是 [wgh136/PicaComic](https://github.com/wgh136/PicaComic)（作者 [nyne](https://github.com/wgh136)）的维护分支，两者均为 MIT 许可。
 - **[haka_comic](https://github.com/raoxwup/haka_comic)** — 阅读器画布绘制路径、禁漫图片解扰与阅读交互参考。
 
 同时感谢以下项目与资源：
