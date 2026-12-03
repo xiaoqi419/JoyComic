@@ -105,8 +105,8 @@ flutter_native_splash:
   android: false
   ios: true
   web: false
-  background_image: "assets/splash_bg_light.png"
-  background_image_dark: "assets/splash_bg_dark.png"
+  background_image: "build/splash/splash_bg_light.png"
+  background_image_dark: "build/splash/splash_bg_dark.png"
   ios_content_mode: scaleAspectFill
   fullscreen: true
 

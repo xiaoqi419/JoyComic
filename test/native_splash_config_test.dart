@@ -3,27 +3,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const pngSignature = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-
-  group('flutter_native_splash assets and configuration', () {
-    test('light and dark splash background PNG assets exist and are valid PNGs', () {
-      for (final assetPath in const [
-        'assets/splash_bg_light.png',
-        'assets/splash_bg_dark.png',
-      ]) {
-        final file = File(assetPath);
-        expect(file.existsSync(), isTrue, reason: '$assetPath must exist');
-        final bytes = file.readAsBytesSync();
-        expect(bytes.length, greaterThan(8));
-        expect(
-          bytes.sublist(0, 8),
-          pngSignature,
-          reason: '$assetPath must start with the 8-byte PNG signature',
-        );
-      }
+  group('flutter_native_splash remote assets and configuration', () {
+    test('local large splash PNG binaries are not kept under assets/', () {
+      expect(File('assets/splash_bg_light.png').existsSync(), isFalse);
+      expect(File('assets/splash_bg_dark.png').existsSync(), isFalse);
     });
 
-    test('pubspec.yaml configures iOS light and dark splash backgrounds without color conflict', () {
+    test('pubspec.yaml points flutter_native_splash to build/splash without color conflict', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(pubspec, contains('flutter_native_splash:'));
 
@@ -33,11 +19,11 @@ void main() {
       expect(splashSection, contains('web: false'));
       expect(
         splashSection,
-        contains('background_image: "assets/splash_bg_light.png"'),
+        contains('background_image: "build/splash/splash_bg_light.png"'),
       );
       expect(
         splashSection,
-        contains('background_image_dark: "assets/splash_bg_dark.png"'),
+        contains('background_image_dark: "build/splash/splash_bg_dark.png"'),
       );
       expect(
         RegExp(r'^\s*color\s*:', multiLine: true).hasMatch(splashSection),
@@ -46,12 +32,18 @@ void main() {
       );
     });
 
-    test('CI pipelines invoke dart run flutter_native_splash:create', () {
-      final codemagic = File('codemagic.yaml').readAsStringSync();
-      final azure = File('azure-pipelines.yml').readAsStringSync();
+    test('CI pipelines fetch splash PNGs from object storage before running flutter_native_splash', () {
+      for (final filePath in const ['codemagic.yaml', 'azure-pipelines.yml']) {
+        final content = File(filePath).readAsStringSync();
+        final lightIdx = content.indexOf('https://ywbmimg.yqzynkj.cn/splash_bg_light.png');
+        final darkIdx = content.indexOf('https://ywbmimg.yqzynkj.cn/splash_bg_dark.png');
+        final splashCmdIdx = content.indexOf('dart run flutter_native_splash:create');
 
-      expect(codemagic, contains('dart run flutter_native_splash:create'));
-      expect(azure, contains('dart run flutter_native_splash:create'));
+        expect(lightIdx, greaterThan(-1), reason: '$filePath missing light splash URL');
+        expect(darkIdx, greaterThan(-1), reason: '$filePath missing dark splash URL');
+        expect(splashCmdIdx, greaterThan(lightIdx));
+        expect(splashCmdIdx, greaterThan(darkIdx));
+      }
     });
 
     test('lib/main.dart preserves and removes FlutterNativeSplash during startup', () {

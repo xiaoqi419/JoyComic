@@ -37,6 +37,9 @@ workflows:
         script: |
           flutter pub get
           dart run flutter_launcher_icons
+          mkdir -p build/splash
+          curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 https://ywbmimg.yqzynkj.cn/splash_bg_light.png -o build/splash/splash_bg_light.png
+          curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 https://ywbmimg.yqzynkj.cn/splash_bg_dark.png -o build/splash/splash_bg_dark.png
           dart run flutter_native_splash:create
       - name: Install dependencies
         script: flutter pub get
