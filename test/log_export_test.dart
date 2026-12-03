@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:joycomic/foundation/app_package_info.dart';
 import 'package:joycomic/foundation/log.dart';
 
 void main() {
@@ -100,5 +101,36 @@ void main() {
     );
     expect(merged.first.message, 'Video native initialization failed');
     expect(merged, hasLength(63));
+  });
+
+  test('formatLogsAsTxt injects package metadata and redacts secrets', () {
+    final text = Log.formatLogsAsTxt(
+      const <JoyLogEntry>[
+        JoyLogEntry(
+          level: 'error',
+          message:
+              'Request Authorization: Bearer topsecret123 failed on https://cdn.example/index.m3u8?e=1700&st=secret_sig&token=abc999',
+          error: 'Cookie: session=xyz123; avs=jm_cookie_val',
+          time: '2026-12-03 15:30:00',
+        ),
+      ],
+      packageInfo: const AppPackageInfo(
+        appName: 'JoyComic',
+        version: '1.2.3',
+        buildNumber: '42',
+      ),
+      platformInfo: 'ios 18.0',
+      enabledSources: const <String>['picacg', 'jm'],
+    );
+
+    expect(text, contains('应用版本：1.2.3 (42)'));
+    expect(text, contains('运行平台：ios 18.0'));
+    expect(text, contains('启用源：picacg, jm'));
+    expect(text, isNot(contains('topsecret123')));
+    expect(text, isNot(contains('secret_sig')));
+    expect(text, isNot(contains('abc999')));
+    expect(text, isNot(contains('session=xyz123')));
+    expect(text, isNot(contains('jm_cookie_val')));
+    expect(text, contains('[REDACTED]'));
   });
 }

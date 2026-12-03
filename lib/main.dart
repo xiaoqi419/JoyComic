@@ -1,4 +1,5 @@
 import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:flutter/foundation.dart' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:go_router/go_router.dart';
@@ -43,6 +44,18 @@ Future<void> main() async {
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
   try {
     await Log.initialize();
+    FlutterError.onError = (details) {
+      Log.e(
+        'Uncaught Flutter error',
+        error: details.exception,
+        stackTrace: details.stack,
+      );
+      FlutterError.presentError(details);
+    };
+    PlatformDispatcher.instance.onError = (error, stack) {
+      Log.e('Uncaught platform error', error: error, stackTrace: stack);
+      return false;
+    };
     // JM recombined pages decode to multi‑MB bitmaps; keep more live frames so
     // vertical continuous mode does not thrash ImageCache mid-scroll (black tiles).
     final imageCache = PaintingBinding.instance.imageCache;
@@ -115,6 +128,7 @@ final appRouter = GoRouter(
       path: '/video/player/:id',
       builder: (context, state) => VideoPlayerPage(
         videoId: state.pathParameters['id']!,
+        videoType: state.uri.queryParameters['videoType'] ?? '',
         initialTitle: state.uri.queryParameters['title'] ?? '',
         initialBacklink: state.uri.queryParameters['backlink'] ?? '',
       ),

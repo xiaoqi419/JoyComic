@@ -1492,10 +1492,13 @@ class JmNetwork {
     int page = 1,
     String videoType = '',
     String searchQuery = '',
+    String subCategory = '',
   }) async {
+    final normalizedType = videoType.trim();
     final query = <String, String>{
       'page': '$page',
-      if (videoType.trim().isNotEmpty) 'video_type': videoType.trim(),
+      if (normalizedType.isNotEmpty) 'video_type': normalizedType,
+      if (subCategory.trim().isNotEmpty) 'sub_category': subCategory.trim(),
       if (searchQuery.trim().isNotEmpty) 'search_query': searchQuery.trim(),
     };
     final uri = Uri.parse('$baseUrl/videos').replace(queryParameters: query);
@@ -1521,7 +1524,11 @@ class JmNetwork {
       if (raw is! Map) {
         return const Res(null, errorMessage: '视频列表项目结构错误');
       }
-      final item = JmVideoItem.fromJson(jsonMap(raw), imageBaseUrl: imageBase);
+      final item = JmVideoItem.fromJson(
+        jsonMap(raw),
+        imageBaseUrl: imageBase,
+        videoType: normalizedType,
+      );
       if (item.id.isEmpty && item.title.isEmpty) {
         return const Res(null, errorMessage: '视频列表项目为空');
       }
@@ -1540,18 +1547,27 @@ class JmNetwork {
     ));
   }
 
-  Future<Res<JmVideoDetail>> getVideoDetail(String videoId) async {
+  Future<Res<JmVideoDetail>> getVideoDetail(
+    String videoId, {
+    String videoType = '',
+  }) async {
+    final normalizedType = videoType.trim();
     Res<dynamic>? lastFailure;
     for (final parameter in const <String>['vid', 'id']) {
-      final uri = Uri.parse(
-        '$baseUrl/video',
-      ).replace(queryParameters: <String, String>{parameter: videoId});
-      final res = await get(
-        uri.toString(),
-        cacheTtl: const Duration(seconds: 30),
+      final uri = Uri.parse('$baseUrl/video').replace(
+        queryParameters: <String, String>{
+          parameter: videoId,
+          if (normalizedType.isNotEmpty) 'video_type': normalizedType,
+        },
       );
+      // Never cache video detail: `video_src` contains short-lived ?e=&st= signatures.
+      final res = await get(uri.toString(), cacheTtl: Duration.zero);
       if (res.error) {
         lastFailure = res;
+        continue;
+      }
+      if (res.data is List && (res.data as List).isEmpty) {
+        lastFailure = const Res(null, errorMessage: '视频详情为空（缺少匹配的 video_type）');
         continue;
       }
       try {

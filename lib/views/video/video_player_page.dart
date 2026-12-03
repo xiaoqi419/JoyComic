@@ -173,6 +173,7 @@ class VideoPlayerPage extends StatefulWidget {
   const VideoPlayerPage({
     super.key,
     required this.videoId,
+    this.videoType = '',
     this.initialTitle = '',
     this.initialBacklink = '',
     this.loader,
@@ -188,6 +189,7 @@ class VideoPlayerPage extends StatefulWidget {
   });
 
   final String videoId;
+  final String videoType;
   final String initialTitle;
   final String initialBacklink;
   final JmVideoDetailLoader? loader;
@@ -221,11 +223,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   Uri? _selectedQualityUri;
   Uri? _qualityMasterUri;
   bool _isFullscreen = false;
+  bool _retriedSignatureRefresh = false;
   Future<void> _fullscreenTransition = Future<void>.value();
   int _fullscreenGeneration = 0;
 
   JmVideoDetailLoader get _loader =>
-      widget.loader ?? JmNetwork().getVideoDetail;
+      widget.loader ??
+      (id) => JmNetwork().getVideoDetail(id, videoType: widget.videoType);
 
   String get _fullUrl {
     final detail = _detail;
@@ -403,11 +407,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   @override
   void didUpdateWidget(covariant VideoPlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.videoId == widget.videoId) return;
+    if (oldWidget.videoId == widget.videoId &&
+        oldWidget.videoType == widget.videoType) {
+      return;
+    }
     if (_isFullscreen) {
       unawaited(_queueFullscreenState(false, rollbackOnError: false));
     }
     _failedSources.clear();
+    _retriedSignatureRefresh = false;
     _detail = null;
     _error = null;
     _extractedSource = null;
@@ -612,13 +620,86 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     );
   }
 
+  static bool _hasSignedPlaybackParams(String url) {
+    final query = Uri.tryParse(url)?.queryParameters;
+    return query != null &&
+        (query.containsKey('st') || query.containsKey('e'));
+  }
+
   void _onNativeFailureForSource(String failed, int session) {
     if (!mounted || session != _loadGeneration || failed != _directSource) {
       return;
     }
     if (failed.isNotEmpty) _failedSources.add(failed);
-    Log.w('Video native fallback', error: _describeRemoteUri(failed));
+    Log.w(
+      'Video native fallback',
+      error: 'stage=native_failed src=${_describeRemoteUri(failed)}',
+    );
     if (_activeExtractedSource == failed) _activeExtractedSource = null;
+    if (!_retriedSignatureRefresh &&
+        _extractedSource == null &&
+        _hasSignedPlaybackParams(failed)) {
+      _retriedSignatureRefresh = true;
+      unawaited(_refreshExpiredVideoSignature(failed, session));
+      return;
+    }
+    setState(() {
+      _directFallbackSource = failed.isEmpty ? null : failed;
+      _useWebView = true;
+    });
+    _processQueuedExtraction(session);
+  }
+
+  Future<void> _refreshExpiredVideoSignature(String failed, int session) async {
+    Log.i(
+      'Video detail signature refresh',
+      'id=${widget.videoId} stage=hls_signature_refresh',
+    );
+    try {
+      final result = await _loader(widget.videoId);
+      if (!mounted || session != _loadGeneration) return;
+      if (!result.error) {
+        final pageUrl = resolveJmVideoPageUrl(
+          widget.videoId,
+          fullUrl: result.data.fullUrl,
+          backlink: result.data.backlink,
+          initialBacklink: widget.initialBacklink,
+        );
+        final refreshed = safeRemoteHttpUri(
+          result.data.videoSrc,
+          base: Uri.parse(pageUrl),
+        );
+        final refreshedStr = refreshed?.toString() ?? '';
+        if (refreshed != null &&
+            refreshedStr.isNotEmpty &&
+            !_failedSources.contains(refreshedStr) &&
+            await _isRemoteUriAllowed(refreshed) &&
+            mounted &&
+            session == _loadGeneration) {
+          Log.i(
+            'Video detail signature refreshed',
+            'id=${widget.videoId} src=${_describeRemoteUri(refreshedStr)}',
+          );
+          setState(() {
+            _error = null;
+            _detail = result.data;
+            _qualityVariants = const <HlsVariant>[];
+            _selectedQualityUri = null;
+            _qualityMasterUri = null;
+            _useWebView = false;
+          });
+          unawaited(_discoverHlsQualities(refreshed, session));
+          return;
+        }
+      }
+    } catch (error, stackTrace) {
+      Log.w(
+        'Video detail signature refresh failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (!mounted || session != _loadGeneration) return;
     setState(() {
       _directFallbackSource = failed.isEmpty ? null : failed;
       _useWebView = true;

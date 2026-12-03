@@ -37,6 +37,11 @@ steps:
       /usr/libexec/PlistBuddy -c "Delete :FLTEnableImpeller" ios/Runner/Info.plist 2>/dev/null || true
       /usr/libexec/PlistBuddy -c "Add :FLTEnableImpeller bool false" ios/Runner/Info.plist
       /usr/libexec/PlistBuddy -c "Print :FLTEnableImpeller" ios/Runner/Info.plist
+      /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" ios/Runner/Info.plist 2>/dev/null || true
+      /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" ios/Runner/Info.plist
+      /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" ios/Runner/Info.plist
+      /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoadsInMedia bool true" ios/Runner/Info.plist
+      /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoadsInWebContent bool true" ios/Runner/Info.plist
       plutil -p ios/Runner/Info.plist | head -40 || true
       dart run flutter_launcher_icons
       mkdir -p build/splash

@@ -281,8 +281,9 @@ void main() {
       int page = 1,
       String videoType = '',
       String searchQuery = '',
+      String subCategory = '',
     }) async {
-      requests.add('$page|$videoType|$searchQuery');
+      requests.add('$page|$videoType|$searchQuery|$subCategory');
       return Res((
         items: <JmVideoItem>[
           JmVideoItem(
@@ -299,12 +300,20 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(home: VideoPage(loader: loader)));
     await tester.pumpAndSettle();
-    expect(requests, contains('1||'));
+    expect(requests, contains('1|||'));
     expect(find.text('Video 1'), findsOneWidget);
+
+    await tester.tap(find.text('Cosplay'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('1|cos||'));
+
+    await tester.tap(find.text('其他影片'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('1|dirt||incx'));
 
     await tester.tap(find.text('H动漫'));
     await tester.pumpAndSettle();
-    expect(requests, contains('1|video|H動漫'));
+    expect(requests, contains('1|video||'));
 
     await tester.enterText(
       find.byKey(const Key('video-search-field')),
@@ -312,33 +321,40 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(requests, contains('1|video|keyword'));
+    expect(requests, contains('1|video|keyword|'));
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('video-load-more')));
     await tester.pumpAndSettle();
-    expect(requests, contains('2|video|keyword'));
+    expect(requests, contains('2|video|keyword|'));
     expect(find.text('Video 2'), findsOneWidget);
   });
 
   testWidgets('video card opens the dedicated player route', (tester) async {
     String? openedId;
+    String? openedType;
     final router = GoRouter(
       initialLocation: '/video',
       routes: <RouteBase>[
         GoRoute(
           path: '/video',
           builder: (_, __) => VideoPage(
-            loader: ({page = 1, videoType = '', searchQuery = ''}) async =>
+            loader: ({
+              page = 1,
+              videoType = '',
+              searchQuery = '',
+              subCategory = '',
+            }) async =>
                 Res((
                   items: <JmVideoItem>[
                     JmVideoItem(
                       id: 'route-id',
                       title: 'Route Video',
                       photo: '',
-                      tags: <String>[],
+                      tags: const <String>[],
                       backlink: 'https://18comic.vip/video/route-id',
+                      videoType: 'cos',
                     ),
                   ],
                   total: 1,
@@ -349,6 +365,7 @@ void main() {
           path: '/video/player/:id',
           builder: (_, state) {
             openedId = state.pathParameters['id'];
+            openedType = state.uri.queryParameters['videoType'];
             return const Scaffold(body: Text('player-opened'));
           },
         ),
@@ -364,6 +381,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(openedId, 'route-id');
+    expect(openedType, 'cos');
     expect(find.text('player-opened'), findsOneWidget);
   });
 
@@ -1161,5 +1179,60 @@ void main() {
     checks[sourceB]!.complete(true);
     await tester.pumpAndSettle();
     expect(find.text('concurrent-native:$sourceB'), findsOneWidget);
+  });
+
+  testWidgets('native failure refreshes expired HLS signature once before fallback', (
+    tester,
+  ) async {
+    var loadCount = 0;
+    VoidCallback? failPlayback;
+    final seenSources = <String>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          remoteUriChecker: (_) async => true,
+          videoId: 'sig-refresh-id',
+          videoType: 'cos',
+          loader: (_) async {
+            loadCount++;
+            return Res(
+              JmVideoDetail(
+                id: 'sig-refresh-id',
+                title: 'Signed Video',
+                description: '',
+                photo: '',
+                videoSrc: 'https://cdn.example/index.m3u8?e=2000&st=sig$loadCount',
+                fullUrl: 'https://18comic.vip/video/sig-refresh-id',
+                tags: const <String>[],
+                backlink: '',
+                relatedVideos: const <JmVideoItem>[],
+              ),
+            );
+          },
+          directPlayerBuilder: (_, source, onFailure) {
+            seenSources.add(source);
+            failPlayback = onFailure;
+            return Text('player:$source');
+          },
+          webViewBuilder: (_, url, __) => Text('web:$url'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(loadCount, 1);
+    expect(find.text('player:https://cdn.example/index.m3u8?e=2000&st=sig1'), findsOneWidget);
+
+    failPlayback!();
+    await tester.pumpAndSettle();
+    expect(loadCount, 2);
+    expect(
+      seenSources,
+      containsAllInOrder(<String>[
+        'https://cdn.example/index.m3u8?e=2000&st=sig1',
+        'https://cdn.example/index.m3u8?e=2000&st=sig2',
+      ]),
+    );
+    expect(find.text('player:https://cdn.example/index.m3u8?e=2000&st=sig2'), findsOneWidget);
   });
 }

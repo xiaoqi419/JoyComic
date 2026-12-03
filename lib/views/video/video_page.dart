@@ -16,6 +16,7 @@ typedef JmVideoLoader =
       int page,
       String videoType,
       String searchQuery,
+      String subCategory,
     });
 
 class VideoPage extends StatefulWidget {
@@ -32,8 +33,10 @@ class _VideoPageState extends State<VideoPage>
   static const _tabs = <({String label, String type, String query})>[
     (label: '全部', type: '', query: ''),
     (label: '小电影', type: 'movie', query: ''),
-    (label: 'H动漫', type: 'video', query: 'H動漫'),
-    (label: 'Cos', type: 'video', query: 'Cos'),
+    (label: 'Cosplay', type: 'cos', query: ''),
+    (label: 'H动漫', type: 'video', query: ''),
+    (label: '其他影片', type: 'dirt', query: ''),
+    (label: '精选', type: 'movie_exclude', query: ''),
   ];
 
   late final TabController _tab = TabController(
@@ -41,6 +44,7 @@ class _VideoPageState extends State<VideoPage>
     vsync: this,
   );
   final _search = TextEditingController();
+  String _dirtSubCategory = jmDirtSubCategories.first.key;
   List<JmVideoItem> _items = const <JmVideoItem>[];
   int _page = 1;
   int _total = 0;
@@ -109,6 +113,7 @@ class _VideoPageState extends State<VideoPage>
       page: page,
       videoType: tab.type,
       searchQuery: typedQuery.isEmpty ? tab.query : typedQuery,
+      subCategory: tab.type == 'dirt' ? _dirtSubCategory : '',
     );
   }
 
@@ -121,6 +126,7 @@ class _VideoPageState extends State<VideoPage>
 
   @override
   Widget build(BuildContext context) {
+    final activeTab = _tabs[_tab.index];
     return Scaffold(
       backgroundColor: context.pageBackground,
       appBar: AppBar(
@@ -151,6 +157,29 @@ class _VideoPageState extends State<VideoPage>
               ),
             ),
           ),
+          if (activeTab.type == 'dirt')
+            SizedBox(
+              height: 44,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                itemCount: jmDirtSubCategories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, index) {
+                  final sub = jmDirtSubCategories[index];
+                  return ChoiceChip(
+                    key: ValueKey<String>('dirt-sub-${sub.key}'),
+                    label: Text(sub.label),
+                    selected: _dirtSubCategory == sub.key,
+                    onSelected: (selected) {
+                      if (!selected || _dirtSubCategory == sub.key) return;
+                      setState(() => _dirtSubCategory = sub.key);
+                      _reload();
+                    },
+                  );
+                },
+              ),
+            ),
           Expanded(child: _buildBody()),
         ],
       ),
@@ -170,6 +199,7 @@ class _VideoPageState extends State<VideoPage>
         ),
       );
     }
+    final activeTabType = _tabs[_tab.index].type;
     return RefreshIndicator(
       onRefresh: _reload,
       child: CustomScrollView(
@@ -189,11 +219,16 @@ class _VideoPageState extends State<VideoPage>
                 item: _items[index],
                 onTap: () {
                   final item = _items[index];
+                  final effectiveType = item.videoType.isNotEmpty
+                      ? item.videoType
+                      : activeTabType;
                   context.push(
                     Uri(
                       path: '/video/player/${item.id}',
                       queryParameters: <String, String>{
                         'title': item.title,
+                        if (effectiveType.isNotEmpty)
+                          'videoType': effectiveType,
                         if (item.backlink.isNotEmpty) 'backlink': item.backlink,
                       },
                     ).toString(),
@@ -233,6 +268,12 @@ class _VideoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final subtitleParts = <String>[
+      if (item.works.isNotEmpty) item.works.first,
+      if (item.characters.isNotEmpty) item.characters.first,
+    ];
+    final subtitle = subtitleParts.join(' · ');
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -259,11 +300,29 @@ class _VideoCard extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Text(
-                item.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    item.title,
+                    maxLines: subtitle.isEmpty ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (subtitle.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ],

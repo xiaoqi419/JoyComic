@@ -26,6 +26,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
   bool _loading = true;
   bool _exporting = false;
   String? _levelFilter;
+  String? _moduleFilter;
 
   @override
   void initState() {
@@ -43,9 +44,24 @@ class _LogViewerPageState extends State<LogViewerPage> {
     });
   }
 
+  static bool _matchesModule(JoyLogEntry entry, String module) {
+    final text = '${entry.message}\n${entry.error ?? ''}'.toLowerCase();
+    return switch (module) {
+      'video' => text.contains('video') || text.contains('hls'),
+      'reader' => text.contains('reader') || text.contains('pipe '),
+      'download' => text.contains('download'),
+      _ => true,
+    };
+  }
+
   List<JoyLogEntry> get _filtered {
-    if (_levelFilter == null) return _logs;
-    return _logs.where((l) => l.level == _levelFilter).toList();
+    return _logs.where((l) {
+      if (_levelFilter != null && l.level != _levelFilter) return false;
+      if (_moduleFilter != null && !_matchesModule(l, _moduleFilter!)) {
+        return false;
+      }
+      return true;
+    }).toList();
   }
 
   Future<void> _clear() async {
@@ -208,8 +224,9 @@ class _LogViewerPageState extends State<LogViewerPage> {
               ),
             ),
           ),
-          // 级别筛选栏
-          Padding(
+          // 级别与模块筛选栏
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
               vertical: AppSpacing.xs,
@@ -218,26 +235,63 @@ class _LogViewerPageState extends State<LogViewerPage> {
               children: [
                 _LevelChip(
                   label: '全部',
-                  active: _levelFilter == null,
-                  onTap: () => setState(() => _levelFilter = null),
+                  active: _levelFilter == null && _moduleFilter == null,
+                  onTap: () => setState(() {
+                    _levelFilter = null;
+                    _moduleFilter = null;
+                  }),
                 ),
                 const SizedBox(width: 6),
                 _LevelChip(
                   label: '错误',
                   active: _levelFilter == 'error',
-                  onTap: () => setState(() => _levelFilter = 'error'),
+                  onTap: () => setState(
+                    () => _levelFilter =
+                        _levelFilter == 'error' ? null : 'error',
+                  ),
                 ),
                 const SizedBox(width: 6),
                 _LevelChip(
                   label: '警告',
                   active: _levelFilter == 'warn',
-                  onTap: () => setState(() => _levelFilter = 'warn'),
+                  onTap: () => setState(
+                    () => _levelFilter = _levelFilter == 'warn' ? null : 'warn',
+                  ),
                 ),
                 const SizedBox(width: 6),
                 _LevelChip(
                   label: '信息',
                   active: _levelFilter == 'info',
-                  onTap: () => setState(() => _levelFilter = 'info'),
+                  onTap: () => setState(
+                    () => _levelFilter = _levelFilter == 'info' ? null : 'info',
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _LevelChip(
+                  label: '视频',
+                  active: _moduleFilter == 'video',
+                  onTap: () => setState(
+                    () => _moduleFilter =
+                        _moduleFilter == 'video' ? null : 'video',
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _LevelChip(
+                  label: '阅读器',
+                  active: _moduleFilter == 'reader',
+                  onTap: () => setState(
+                    () => _moduleFilter =
+                        _moduleFilter == 'reader' ? null : 'reader',
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _LevelChip(
+                  label: '下载',
+                  active: _moduleFilter == 'download',
+                  onTap: () => setState(
+                    () => _moduleFilter =
+                        _moduleFilter == 'download' ? null : 'download',
+                  ),
                 ),
               ],
             ),

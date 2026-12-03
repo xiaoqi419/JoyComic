@@ -17,6 +17,9 @@ import 'package:logger/logger.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../comic_source/comic_source.dart';
+import 'app_package_info.dart';
+
 /// 日志条目数据。
 class JoyLogEntry {
   const JoyLogEntry({
@@ -166,17 +169,55 @@ class Log {
     }
   }
 
+  static final RegExp _headerSecretPattern = RegExp(
+    r'(Authorization|Cookie|Token|Tokenparam)\s*:\s*(?:Bearer\s+)?[^\r\n,;]+',
+    caseSensitive: false,
+  );
+  static final RegExp _kvSecretPattern = RegExp(
+    r'\b(avs|st|token|sig|password)=([^&\s;,]+)',
+    caseSensitive: false,
+  );
+
+  /// Redact credential headers and tokenized query params from exported logs.
+  static String sanitizeDiagnosticText(String raw) {
+    if (raw.isEmpty) return raw;
+    return raw
+        .replaceAllMapped(
+          _headerSecretPattern,
+          (m) => '${m.group(1)}: [REDACTED]',
+        )
+        .replaceAllMapped(_kvSecretPattern, (m) => '${m.group(1)}=[REDACTED]');
+  }
+
   /// 将日志条目格式化为纯文本 TXT（时间升序，便于完整粘贴/转发）。
   static String formatLogsAsTxt(
     List<JoyLogEntry> logs, {
     DateTime? exportedAt,
     String? note,
+    AppPackageInfo? packageInfo,
+    String? platformInfo,
+    Iterable<String>? enabledSources,
   }) {
     final when = (exportedAt ?? DateTime.now()).toIso8601String();
     final buffer = StringBuffer()
       ..writeln('JoyComic 诊断日志')
       ..writeln('导出时间：$when')
       ..writeln('条目数：${logs.length}');
+    if (packageInfo != null) {
+      final buildSuffix = packageInfo.buildNumber.isEmpty
+          ? ''
+          : ' (${packageInfo.buildNumber})';
+      buffer.writeln('应用版本：${packageInfo.version}$buildSuffix');
+    }
+    if (platformInfo != null && platformInfo.trim().isNotEmpty) {
+      buffer.writeln('运行平台：${platformInfo.trim()}');
+    }
+    final sourcesList =
+        enabledSources?.map((s) => s.trim()).where((s) => s.isNotEmpty).toList() ??
+        const <String>[];
+    if (sourcesList.isNotEmpty) {
+      buffer.writeln('启用源：${sourcesList.join(', ')}');
+    }
     if (note != null && note.trim().isNotEmpty) {
       buffer.writeln('备注：${note.trim()}');
     }
@@ -188,9 +229,9 @@ class Log {
     final ordered = logs.toList(growable: false);
     for (final log in ordered) {
       buffer.writeln('[${log.time}][${log.level.toUpperCase()}]');
-      buffer.writeln(log.message);
+      buffer.writeln(sanitizeDiagnosticText(log.message));
       if (log.error != null && log.error!.isNotEmpty) {
-        buffer.writeln('Error: ${log.error}');
+        buffer.writeln('Error: ${sanitizeDiagnosticText(log.error!)}');
       }
       if (log.stackTrace != null && log.stackTrace!.isNotEmpty) {
         buffer.writeln('Stack: ${log.stackTrace}');
@@ -213,7 +254,21 @@ class Log {
     final entries = logs ?? await getLogs();
     if (entries.isEmpty) return null;
 
-    final text = formatLogsAsTxt(entries, note: note);
+    AppPackageInfo packageInfo = AppPackageInfo.fallback;
+    try {
+      packageInfo = await loadAppPackageInfo();
+    } catch (_) {
+      packageInfo = AppPackageInfo.fallback;
+    }
+
+    final text = formatLogsAsTxt(
+      entries,
+      note: note,
+      packageInfo: packageInfo,
+      platformInfo:
+          '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      enabledSources: ComicSource.sources.map((s) => s.key),
+    );
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final file = File(p.join(dir.path, 'joycomic_logs_$stamp.txt'));
