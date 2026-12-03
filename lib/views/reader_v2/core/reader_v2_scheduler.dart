@@ -123,6 +123,36 @@ final class ReaderV2Scheduler {
     }
   }
 
+  void prunePreloadOutside({required int minPage, required int maxPage}) {
+    if (_disposed || session.isCancelled || _queue.isEmpty) return;
+    final remaining = <_ReaderV2Job>[];
+    var pruned = 0;
+    for (final job in _queue) {
+      final outOfWindow =
+          job.priority == ReaderV2Priority.preload &&
+          (job.page < minPage || job.page > maxPage);
+      if (!outOfWindow) {
+        remaining.add(job);
+        continue;
+      }
+      pruned++;
+      if (!job.completer.isCompleted) {
+        job.completer.completeError(
+          ReaderV2Cancelled(session.traceId, 'preload pruned'),
+        );
+      }
+      if (identical(_shared[job.key], job.completer.future)) {
+        _shared.remove(job.key);
+      }
+    }
+    if (pruned == 0) return;
+    _queue
+      ..clear()
+      ..addAll(remaining);
+    session.record('pruned', detail: 'count=$pruned window=$minPage..$maxPage');
+    _completeIdleIfNeeded();
+  }
+
   void _onSessionCancelled(ReaderV2Cancelled error) {
     for (final job in _queue) {
       if (!job.completer.isCompleted) {

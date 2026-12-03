@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:ui';
 
@@ -31,6 +32,8 @@ final class ReaderV2Controller extends ChangeNotifier {
   late ReaderV2Scheduler _scheduler;
   List<ReaderV2Page> _pages = const <ReaderV2Page>[];
   final Map<String, Size> _imageSizes = <String, Size>{};
+  final Set<String> _warmedKeys = <String>{};
+  int? _lastPreloadPage;
   String? _sourceTrace;
   bool _disposed = false;
 
@@ -96,6 +99,7 @@ final class ReaderV2Controller extends ChangeNotifier {
         ).every((same) => same);
     if (samePages) {
       notifyListeners();
+      _schedulePreload();
       return;
     }
 
@@ -116,7 +120,45 @@ final class ReaderV2Controller extends ChangeNotifier {
     _pages = List<ReaderV2Page>.unmodifiable(nextPages);
     _sourceTrace = trace;
     _imageSizes.clear();
+    _warmedKeys.clear();
+    _lastPreloadPage = null;
     notifyListeners();
+    _schedulePreload();
+  }
+
+  void _schedulePreload() {
+    if (_disposed || _pages.isEmpty || _session.isCancelled) return;
+    final anchor = currentPage;
+    if (_lastPreloadPage == anchor) return;
+    _lastPreloadPage = anchor;
+
+    final end = (anchor + preloadCount).clamp(0, _pages.length - 1);
+    _scheduler.prunePreloadOutside(minPage: anchor, maxPage: end);
+
+    final currentSession = _session;
+    for (var index = anchor; index <= end; index++) {
+      final page = _pages[index];
+      if (!_warmedKeys.add(page.cacheKey)) continue;
+      final priority = index == anchor
+          ? ReaderV2Priority.visible
+          : ReaderV2Priority.preload;
+      final future = _scheduler.schedule<Uint8List>(
+        key: page.cacheKey,
+        page: index,
+        priority: priority,
+        task: () => _bytesLoader(page, currentSession),
+      );
+      unawaited(
+        future.then<void>(
+          (_) {},
+          onError: (_) {
+            if (identical(_session, currentSession)) {
+              _warmedKeys.remove(page.cacheKey);
+            }
+          },
+        ),
+      );
+    }
   }
 
   static void _writeEvent(ReaderV2Event event) {
