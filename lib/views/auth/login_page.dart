@@ -43,12 +43,34 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscure = true;
   bool _loading = false;
 
-  static const _sources = [
+  static const _fallbackSources = [
     _SourceOpt(key: 'jm', name: '禁漫', website: 'https://jmcomic1.cc'),
     _SourceOpt(key: 'picacg', name: '哔咔', website: 'https://picacomic.com'),
+    _SourceOpt(key: 'htmanga', name: '绅士漫画', website: 'https://www.wnacg.com'),
   ];
 
-  _SourceOpt get _source => _sources.firstWhere((s) => s.key == _sourceKey);
+  List<_SourceOpt> get _sources {
+    final dynamicSources = [
+      for (final source in ComicSource.sources)
+        if (source.account?.login != null)
+          _SourceOpt(
+            key: source.key,
+            name: source.name,
+            website: (source.account?.registerWebsite ?? source.url).isNotEmpty
+                ? (source.account?.registerWebsite ?? source.url)
+                : 'https://jmcomic1.cc',
+          ),
+    ];
+    return dynamicSources.isNotEmpty ? dynamicSources : _fallbackSources;
+  }
+
+  _SourceOpt get _source {
+    final available = _sources;
+    for (final option in available) {
+      if (option.key == _sourceKey) return option;
+    }
+    return available.first;
+  }
 
   @override
   void dispose() {
@@ -58,7 +80,13 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
-    if (_account.text.isEmpty || _password.text.isEmpty) return;
+    final allowEmptyPassword =
+        _sourceKey == 'nhentai' ||
+        (_sourceKey == 'eh' && _account.text.contains('='));
+    if (_account.text.isEmpty ||
+        (!allowEmptyPassword && _password.text.isEmpty)) {
+      return;
+    }
     setState(() => _loading = true);
     final s = ComicSource.find(_sourceKey);
     if (s?.account?.login == null) {
@@ -134,31 +162,52 @@ class _LoginPageState extends State<LoginPage> {
             ),
             const SizedBox(height: AppSpacing.xl),
             // 源切换
-            Row(
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
               children: [
                 for (final s in _sources)
-                  Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.xs),
-                    child: _SourceChip(
-                      label: s.name,
-                      active: s.key == _sourceKey,
-                      onTap: () => setState(() => _sourceKey = s.key),
-                    ),
+                  _SourceChip(
+                    label: s.name,
+                    active: s.key == _source.key,
+                    onTap: () => setState(() => _sourceKey = s.key),
                   ),
               ],
             ),
             const SizedBox(height: AppSpacing.xl),
+            if (_sourceKey == 'nhentai') ...[
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final ok = await context.push<bool>('/nhentai/verify');
+                  if (ok == true && context.mounted) {
+                    context.pop(true);
+                  }
+                },
+                icon: const Icon(Icons.verified_user_outlined, size: 18),
+                label: const Text('打开 WebView 完成验证并同步 Cookie'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             _InputField(
               controller: _account,
               icon: Icons.person_outline_rounded,
-              hint: _sourceKey == 'jm' ? '用户名' : '邮箱',
+              hint: switch (_sourceKey) {
+                'jm' => '用户名',
+                'eh' => 'ipb_member_id 或完整 Cookie',
+                'nhentai' => 'Cookie（需含 cf_clearance）或 sessionid',
+                _ => '账号 / 邮箱',
+              },
             ),
             const SizedBox(height: AppSpacing.md),
             _InputField(
               controller: _password,
               icon: Icons.lock_outline_rounded,
-              hint: '密码',
-              obscure: _obscure,
+              hint: switch (_sourceKey) {
+                'eh' => 'ipb_pass_hash（若上方填完整 Cookie 可留空）',
+                'nhentai' => 'User-Agent（可选，默认内置 UA）',
+                _ => '密码',
+              },
+              obscure: _sourceKey != 'nhentai' && _obscure,
               suffix: IconButton(
                 icon: Icon(
                   _obscure

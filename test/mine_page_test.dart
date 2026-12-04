@@ -10,6 +10,7 @@ import 'package:joycomic/database/read_record_helper.dart';
 import 'package:joycomic/foundation/app_package_info.dart';
 import 'package:joycomic/foundation/cache_manager.dart';
 import 'package:joycomic/views/mine/mine_page.dart';
+import 'package:joycomic/views/settings/accounts_page.dart';
 import 'package:joycomic/views/settings/settings_page.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -70,9 +71,12 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Alice'), findsOneWidget);
-    expect(find.textContaining('Lv.7'), findsOneWidget);
-    expect(find.text('禁漫 · 未登录'), findsOneWidget);
+    expect(find.byKey(const Key('mine-unified-account-bar')), findsOneWidget);
+    expect(find.text('账号与登录管理'), findsOneWidget);
+    expect(find.textContaining('已登录 1/2 源'), findsOneWidget);
+    expect(find.textContaining('Alice'), findsOneWidget);
+    expect(find.text('阅读历史'), findsOneWidget);
+    expect(find.text('自动签到'), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('mine-stat-favorites'))).data,
       '1',
@@ -90,7 +94,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Mine handles malformed account data without exposing it', (
+  testWidgets('AccountsPage handles malformed account data without exposing it', (
     tester,
   ) async {
     final source = _source('broken', '测试源')
@@ -104,12 +108,11 @@ void main() {
       };
     ComicSource.sources.add(source);
 
-    await tester.pumpWidget(
-      const MaterialApp(home: MinePage(statsLoader: _emptyStats)),
-    );
+    await tester.pumpWidget(const MaterialApp(home: AccountsPage()));
     await tester.pump();
 
     expect(tester.takeException(), isNull);
+    expect(find.text('账号与登录中心'), findsOneWidget);
     expect(find.text('visible-account'), findsOneWidget);
     expect(find.textContaining('javascript:'), findsNothing);
 
@@ -133,7 +136,7 @@ void main() {
     expect(find.textContaining('0.1.0'), findsNothing);
   });
 
-  testWidgets('Settings derives account status from enabled sources', (
+  testWidgets('Settings omits duplicate account/donate entries and keeps single-line groups', (
     tester,
   ) async {
     final picacg = _source('picacg', '哔咔')
@@ -151,9 +154,10 @@ void main() {
     await cacheManager.calculated.future.timeout(const Duration(seconds: 2));
     await tester.pump();
 
-    expect(find.text('Alice · Lv.7'), findsOneWidget);
-    expect(find.text('未登录'), findsOneWidget);
-    expect(find.text('已登录 · Lv.12'), findsNothing);
+    expect(find.text('首页默认源'), findsOneWidget);
+    expect(find.text('每日自动签到'), findsOneWidget);
+    expect(find.text('哔咔账号'), findsNothing);
+    expect(find.text('请作者喝杯咖啡'), findsNothing);
     expect(find.textContaining('secret'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

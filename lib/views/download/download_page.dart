@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../foundation/download_manager.dart';
 import '../../foundation/download_task.dart';
+import '../../foundation/pdf_exporter.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../common/widgets/comic_cover.dart';
@@ -222,8 +224,15 @@ class _TaskTile extends StatelessWidget {
                 color: context.colorScheme.error,
               ),
             )
-          else if (completed)
+          else if (completed) ...[
+            IconButton(
+              key: ValueKey('export-pdf-${task.id ?? task.chapterId}'),
+              tooltip: '导出并分享 PDF',
+              onPressed: () => _exportPdf(context),
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
+            ),
             Icon(Icons.menu_book_rounded, color: context.successColor),
+          ],
           IconButton(
             tooltip: '删除',
             onPressed: () => _showDeleteChoices(context),
@@ -245,6 +254,29 @@ class _TaskTile extends StatelessWidget {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message.toString())));
+    }
+  }
+
+  Future<void> _exportPdf(BuildContext context) async {
+    Rect? origin;
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize) {
+      origin = box.localToGlobal(Offset.zero) & box.size;
+    }
+    try {
+      final pdfFile = await exportDownloadTaskToPdf(task);
+      final fileName = pdfFile.uri.pathSegments.last;
+      await Share.shareXFiles(
+        [XFile(pdfFile.path, mimeType: 'application/pdf', name: fileName)],
+        subject: fileName,
+        sharePositionOrigin: origin,
+        fileNameOverrides: [fileName],
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导出 PDF 失败：$error')),
+      );
     }
   }
 

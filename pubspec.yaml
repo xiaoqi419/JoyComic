@@ -68,6 +68,7 @@ dependencies:
   path: ^1.9.0
   collection: ^1.18.0
   archive: ^4.0.0          # 纯 Dart 的 zip 归档能力（离线打包下载章节）
+  pdf: ^3.11.1             # 纯 Dart 的离线章节 PDF 导出
 
   # 以图搜图
   image_picker: ^1.1.2
@@ -90,6 +91,7 @@ dependencies:
   carousel_slider: ^5.1.2
   smooth_page_indicator: ^1.2.1
   flutter_native_splash: ^2.4.4
+  html: ^0.15.4
 
 dev_dependencies:
   flutter_test:
@@ -115,6 +117,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/donate/
   fonts:
     - family: LXGWWenKai
       fonts:

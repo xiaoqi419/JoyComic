@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/comic_source/comic_source.dart';
+import 'package:joycomic/foundation/app_data.dart';
 import 'package:joycomic/network/base_comic.dart';
 import 'package:joycomic/network/res.dart';
 import 'package:joycomic/views/common/source_content_models.dart';
@@ -264,6 +265,71 @@ void main() {
       expect(result.currentPage, 2);
       expect(result.reachedEnd, isFalse);
     });
+  });
+
+  group('HomePage default JM source & switcher', () {
+    tearDown(() async {
+      ComicSource.sources.clear();
+      await AppData.instance.setHomeDefaultSource('jm');
+    });
+
+    testWidgets(
+      'defaults to jm when multiple sources exist and loads picacg only after switching',
+      (tester) async {
+        await AppData.instance.setHomeDefaultSource('jm');
+        var jmCalls = 0;
+        var picaCalls = 0;
+        ComicSource.sources.addAll([
+          ComicSource.named(
+            name: '哔咔漫画',
+            key: 'picacg',
+            filePath: 'test',
+            account: const AccountConfig.named(),
+            loadHomeSections: () async {
+              picaCalls++;
+              return Res([
+                SourceContentSection(
+                  key: 'latest',
+                  title: '最新更新',
+                  comics: const [_TestComic('pica-comic-1')],
+                ),
+              ]);
+            },
+          ),
+          ComicSource.named(
+            name: '禁漫天堂',
+            key: 'jm',
+            filePath: 'test',
+            account: const AccountConfig.named(),
+            loadHomeSections: () async {
+              jmCalls++;
+              return Res([
+                SourceContentSection(
+                  key: 'recommend',
+                  title: '编辑推荐',
+                  comics: const [_TestComic('jm-comic-1')],
+                ),
+              ]);
+            },
+          ),
+        ]);
+
+        await tester.pumpWidget(const MaterialApp(home: HomePage()));
+        await tester.pumpAndSettle();
+
+        expect(jmCalls, 1);
+        expect(picaCalls, 0);
+        expect(find.byKey(const Key('home-source-picker-button')), findsOneWidget);
+        expect(find.text('jm-comic-1'), findsOneWidget);
+        expect(find.text('pica-comic-1'), findsNothing);
+
+        await tester.tap(find.text('哔咔漫画').last);
+        await tester.pumpAndSettle();
+
+        expect(picaCalls, 1);
+        expect(find.text('pica-comic-1'), findsOneWidget);
+      },
+    );
   });
 }
 

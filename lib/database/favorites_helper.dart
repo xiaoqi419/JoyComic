@@ -9,6 +9,9 @@ import 'joy_database.dart';
 typedef FavoriteRemoteToggle =
     Future<void> Function(String sourceKey, String comicId, bool favorite);
 
+/// 默认本地收藏分组名称。
+const String defaultFavoriteFolder = '默认收藏';
+
 /// 完整的本地收藏记录。
 class FavoriteRecord {
   final String source;
@@ -17,6 +20,7 @@ class FavoriteRecord {
   final String cover;
   final String author;
   final int favoritedAt;
+  final String folder;
 
   const FavoriteRecord({
     required this.source,
@@ -25,6 +29,7 @@ class FavoriteRecord {
     required this.cover,
     required this.author,
     required this.favoritedAt,
+    this.folder = defaultFavoriteFolder,
   });
 
   String get sourceKey => source;
@@ -32,6 +37,8 @@ class FavoriteRecord {
   String get coverUrl => cover;
 
   factory FavoriteRecord.fromRow(Row row) {
+    final rawFolder = row.containsKey('folder') ? row['folder'] as String? : null;
+    final cleanFolder = (rawFolder ?? '').trim();
     return FavoriteRecord(
       source: (row['source_key'] as String?) ?? '',
       comic: (row['comic_id'] as String?) ?? '',
@@ -39,6 +46,7 @@ class FavoriteRecord {
       cover: (row['cover_url'] as String?) ?? '',
       author: (row['author'] as String?) ?? '',
       favoritedAt: (row['favorited_at'] as int?) ?? 0,
+      folder: cleanFolder.isEmpty ? defaultFavoriteFolder : cleanFolder,
     );
   }
 }
@@ -116,16 +124,21 @@ class FavoritesHelper {
 
   /// 插入收藏；同一来源、同一漫画已存在时完整更新元数据。
   void upsert(FavoriteRecord record) {
+    final targetFolder = record.folder.trim().isEmpty
+        ? defaultFavoriteFolder
+        : record.folder.trim();
+    _ensureFolderExists(targetFolder);
     _db.execute(
       '''
       INSERT INTO favorites
-        (source_key, comic_id, title, cover_url, author, favorited_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+        (source_key, comic_id, title, cover_url, author, favorited_at, folder)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(source_key, comic_id) DO UPDATE SET
         title = excluded.title,
         cover_url = excluded.cover_url,
         author = excluded.author,
-        favorited_at = excluded.favorited_at
+        favorited_at = excluded.favorited_at,
+        folder = excluded.folder
     ''',
       <Object?>[
         record.source,
@@ -134,8 +147,88 @@ class FavoritesHelper {
         record.cover,
         record.author,
         record.favoritedAt,
+        targetFolder,
       ],
     );
+  }
+
+  void _ensureFolderExists(String name) {
+    try {
+      _db.execute(
+        'INSERT OR IGNORE INTO favorite_folders (name, created_at) VALUES (?, ?)',
+        <Object?>[name, DateTime.now().millisecondsSinceEpoch],
+      );
+    } catch (_) {
+      // Compatible with partial test schemas that only migrated `favorites`.
+    }
+  }
+
+  /// 列出全部分组（`默认收藏` 始终在首位）。
+  List<String> listFolders() {
+    final folders = <String>{defaultFavoriteFolder};
+    try {
+      for (final row in _db.select(
+        'SELECT name FROM favorite_folders ORDER BY created_at ASC, name ASC',
+      )) {
+        final name = ((row['name'] as String?) ?? '').trim();
+        if (name.isNotEmpty) folders.add(name);
+      }
+    } catch (_) {
+      // Ignore if test database omits favorite_folders table.
+    }
+    try {
+      for (final row in _db.select(
+        'SELECT DISTINCT folder FROM favorites',
+      )) {
+        final name = ((row['folder'] as String?) ?? '').trim();
+        if (name.isNotEmpty) folders.add(name);
+      }
+    } catch (_) {}
+    return folders.toList(growable: false);
+  }
+
+  /// 新建本地收藏分组。
+  void createFolder(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    _ensureFolderExists(trimmed);
+  }
+
+  /// 删除分组并将其中作品回迁到 `默认收藏`（保留 `默认收藏` 本身）。
+  void deleteFolder(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == defaultFavoriteFolder) return;
+    _db.execute(
+      'UPDATE favorites SET folder = ? WHERE folder = ?',
+      <Object?>[defaultFavoriteFolder, trimmed],
+    );
+    try {
+      _db.execute('DELETE FROM favorite_folders WHERE name = ?', <Object?>[
+        trimmed,
+      ]);
+    } catch (_) {}
+  }
+
+  /// 将某作品移动到指定分组。
+  void moveToFolder(String sourceKey, String comicId, String folder) {
+    final target = folder.trim().isEmpty ? defaultFavoriteFolder : folder.trim();
+    _ensureFolderExists(target);
+    _db.execute(
+      'UPDATE favorites SET folder = ? WHERE source_key = ? AND comic_id = ?',
+      <Object?>[target, sourceKey, comicId],
+    );
+  }
+
+  /// 按分组筛选本地收藏。
+  List<FavoriteRecord> getByFolder(String folder) {
+    return _db
+        .select(
+          'SELECT * FROM favorites WHERE folder = ? '
+          'ORDER BY favorited_at DESC, source_key ASC, comic_id ASC',
+          <Object?>[folder],
+        )
+        .map(FavoriteRecord.fromRow)
+        .toList();
   }
 
   /// 按收藏时间倒序列出记录。

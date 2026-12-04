@@ -9,6 +9,7 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
+import '../../foundation/app_data.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
 import '../../network/res.dart';
@@ -36,19 +37,48 @@ class _HomePageState extends State<HomePage> {
   final Set<String> _retryingSources = <String>{};
   final RequestGenerationGate _requestGeneration = RequestGenerationGate();
   bool _loading = true;
+  late String _selectedSourceKey;
 
   HomeContent get _content => mergeHomeSections(_sourceResults);
+
+  List<ComicSource> get _availableSources => ComicSource.sources
+      .where((source) => source.loadHomeSections != null)
+      .toList(growable: false);
+
+  String? _resolveSelectedSourceKey(List<ComicSource> available) {
+    if (available.isEmpty) return null;
+    if (_selectedSourceKey == 'all') return 'all';
+    if (available.any((source) => source.key == _selectedSourceKey)) {
+      return _selectedSourceKey;
+    }
+    if (available.any((source) => source.key == 'jm')) return 'jm';
+    return available.first.key;
+  }
+
+  String _activeSourceLabel(List<ComicSource> available) {
+    final resolved = _resolveSelectedSourceKey(available);
+    if (resolved == 'all') return '全部源';
+    for (final source in available) {
+      if (source.key == resolved) return source.name;
+    }
+    return '全部源';
+  }
 
   @override
   void initState() {
     super.initState();
+    _selectedSourceKey = AppData.instance.homeDefaultSource;
     SourceSessionNotifier.instance.addListener(_handleSourceSessionChanged);
+    AppData.instance.homeSourceNotifier.addListener(_handleDefaultSourceChanged);
     _loadHome();
   }
 
   @override
   void dispose() {
     SourceSessionNotifier.instance.removeListener(_handleSourceSessionChanged);
+    AppData.instance.homeSourceNotifier.removeListener(
+      _handleDefaultSourceChanged,
+    );
     super.dispose();
   }
 
@@ -56,6 +86,99 @@ class _HomePageState extends State<HomePage> {
     final sourceKey = SourceSessionNotifier.instance.lastChangedSourceKey;
     Log.i('Home refresh after source session change', sourceKey);
     unawaited(_loadHome());
+  }
+
+  void _handleDefaultSourceChanged() {
+    final nextKey = AppData.instance.homeSourceNotifier.value;
+    if (!mounted || nextKey == _selectedSourceKey) return;
+    _selectSource(nextKey);
+  }
+
+  void _selectSource(String sourceKey) {
+    if (_selectedSourceKey == sourceKey) return;
+    setState(() {
+      _selectedSourceKey = sourceKey;
+      _sourceResults = const [];
+    });
+    unawaited(_loadHome());
+  }
+
+  Future<void> _openSourcePickerSheet(List<ComicSource> available) async {
+    if (available.isEmpty) return;
+    final currentKey = _resolveSelectedSourceKey(available) ?? 'all';
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              AppSpacing.md,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('选择首页展示漫画源', style: AppTypography.section(sheetContext)),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '切换后仅加载所选源内容',
+                  style: AppTypography.meta(sheetContext).copyWith(
+                    color: sheetContext.secondaryTextColor,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final source in available)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppRadius.brMd,
+                    ),
+                    title: Text(
+                      source.key == 'jm' ? '${source.name}（默认）' : source.name,
+                    ),
+                    trailing: currentKey == source.key
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: sheetContext.colorScheme.primary,
+                          )
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop(source.key),
+                  ),
+                if (available.length > 1)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppRadius.brMd,
+                    ),
+                    title: const Text('全部源（多源混排）'),
+                    trailing: currentKey == 'all'
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: sheetContext.colorScheme.primary,
+                          )
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop('all'),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      _selectSource(picked);
+    }
   }
 
   Future<HomeSourceResult> _loadSource(ComicSource source) async {
@@ -95,9 +218,15 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _loadHome() async {
     final generation = _requestGeneration.begin();
-    final sources = ComicSource.sources
-        .where((source) => source.loadHomeSections != null)
-        .toList(growable: false);
+    final available = _availableSources;
+    final resolvedKey = _resolveSelectedSourceKey(available);
+    final sources = resolvedKey == null
+        ? const <ComicSource>[]
+        : resolvedKey == 'all'
+        ? available
+        : available
+              .where((source) => source.key == resolvedKey)
+              .toList(growable: false);
     if (sources.isEmpty) {
       if (mounted && _requestGeneration.accepts(generation)) {
         setState(() {
@@ -193,6 +322,8 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final content = _content;
     final featured = _featuredSection(content.sections);
+    final available = _availableSources;
+    final resolvedKey = _resolveSelectedSourceKey(available);
     return Scaffold(
       backgroundColor: context.pageBackground,
       body: SafeArea(
@@ -203,7 +334,23 @@ class _HomePageState extends State<HomePage> {
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              const SliverToBoxAdapter(child: _TopBar()),
+              SliverToBoxAdapter(
+                child: _TopBar(
+                  sourceLabel: _activeSourceLabel(available),
+                  hasMultipleSources: available.length > 1,
+                  onSelectSource: available.isEmpty
+                      ? null
+                      : () => _openSourcePickerSheet(available),
+                ),
+              ),
+              if (available.length > 1 && resolvedKey != null)
+                SliverToBoxAdapter(
+                  child: _HomeSourceStrip(
+                    sources: available,
+                    selectedKey: resolvedKey,
+                    onSelect: _selectSource,
+                  ),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xs)),
               SliverToBoxAdapter(
                 child: HomeToolBar(entries: HomeToolBar.defaults(context)),
@@ -410,7 +557,15 @@ class _SourceErrors extends StatelessWidget {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar();
+  const _TopBar({
+    required this.sourceLabel,
+    required this.hasMultipleSources,
+    required this.onSelectSource,
+  });
+
+  final String sourceLabel;
+  final bool hasMultipleSources;
+  final VoidCallback? onSelectSource;
 
   @override
   Widget build(BuildContext context) {
@@ -421,18 +576,132 @@ class _TopBar extends StatelessWidget {
         AppSpacing.md,
         AppSpacing.xs,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text('双源漫画画廊', style: AppTypography.eyebrow(context)),
-          const SizedBox(height: 2),
           Text(
             'JoyComic',
             style: AppTypography.largeTitle(
               context,
             ).copyWith(color: context.colorScheme.primary),
           ),
+          const Spacer(),
+          if (onSelectSource != null)
+            InkWell(
+              key: const Key('home-source-picker-button'),
+              onTap: onSelectSource,
+              borderRadius: AppRadius.pill(32),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: context.semanticColors.surfaceMuted,
+                  borderRadius: AppRadius.pill(32),
+                  border: Border.all(color: context.hairlineBorderColor),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      sourceLabel,
+                      style: AppTypography.meta(context).copyWith(
+                        color: context.primaryTextColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (hasMultipleSources) ...[
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: context.secondaryTextColor,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _HomeSourceStrip extends StatelessWidget {
+  const _HomeSourceStrip({
+    required this.sources,
+    required this.selectedKey,
+    required this.onSelect,
+  });
+
+  final List<ComicSource> sources;
+  final String selectedKey;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        children: [
+          for (final source in sources)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: _SourceFilterChip(
+                label: source.name,
+                selected: selectedKey == source.key,
+                onTap: () => onSelect(source.key),
+              ),
+            ),
+          _SourceFilterChip(
+            label: '全部',
+            selected: selectedKey == 'all',
+            onTap: () => onSelect('all'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceFilterChip extends StatelessWidget {
+  const _SourceFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppRadius.pill(36),
+      child: Container(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: selected
+              ? context.colorScheme.primary
+              : context.semanticColors.surfaceMuted,
+          borderRadius: AppRadius.pill(36),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.meta(context).copyWith(
+            color: selected
+                ? context.colorScheme.onPrimary
+                : context.secondaryTextColor,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
       ),
     );
   }

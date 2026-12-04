@@ -1,0 +1,199 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:joycomic/comic_source/built_in/hitomi.dart';
+import 'package:joycomic/network/hitomi/hitomi_models.dart';
+import 'package:joycomic/network/hitomi/hitomi_network.dart';
+import 'package:joycomic/network/hitomi/hitomi_parsing.dart';
+import 'package:joycomic/views/common/source_content_models.dart';
+
+class _MockHitomiAdapter implements HttpClientAdapter {
+  _MockHitomiAdapter({
+    required this.nozomiBytes,
+    required this.galleryBlockHtml,
+    required this.galleryInfoJs,
+    required this.ggJs,
+  });
+
+  final Uint8List nozomiBytes;
+  final String galleryBlockHtml;
+  final String galleryInfoJs;
+  final String ggJs;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final url = options.uri.toString();
+    if (url.endsWith('.nozomi')) {
+      return ResponseBody.fromBytes(
+        nozomiBytes,
+        200,
+        headers: const <String, List<String>>{
+          'content-range': <String>['bytes 0-7/160'],
+        },
+      );
+    }
+    if (url.contains('/galleryblock/')) {
+      return ResponseBody.fromString(galleryBlockHtml, 200);
+    }
+    if (url.contains('/galleries/')) {
+      return ResponseBody.fromString(galleryInfoJs, 200);
+    }
+    if (url.contains('/gg.js')) {
+      return ResponseBody.fromString(ggJs, 200);
+    }
+    return ResponseBody.fromString('', 404);
+  }
+}
+
+const _sampleHashA =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd0a';
+const _sampleHashB =
+    'fedcba9876543210fedcba9876543210fedcba9876543210fedcba987654320f';
+
+const _sampleGalleryBlock = '''
+<div class="dj-img1">
+  <picture>
+    <source data-srcset="//tn.gold-usergeneratedcontent.net/avifbigtn/0/0a/$_sampleHashA.avif 1x, //tn.gold-usergeneratedcontent.net/avifbigtn/0/0a/$_sampleHashA.avif 2x" />
+  </picture>
+</div>
+<h1 class="lillie"><a href="/doujinshi/winter-rooftop-3104821.html">Winter Rooftop</a></h1>
+<div class="artist-list"><ul><li><a href="/artist/aoi-all.html">Aoi K.</a></li></ul></div>
+<div class="dj-content">
+  <table class="dj-desc">
+    <tbody>
+      <tr><td>Series</td><td><ul><li><a href="/series/original-all.html">Original</a></li></ul></td></tr>
+      <tr><td>Type</td><td>doujinshi</td></tr>
+      <tr><td>Language</td><td>chinese</td></tr>
+      <tr><td>Tags</td><td><ul><li><a href="/tag/full%20color-all.html">full color ♀</a></li></ul></td></tr>
+    </tbody>
+  </table>
+  <p>2026-12-01 20:00:00-05</p>
+</div>
+''';
+
+const _sampleGalleryJs = '''
+var galleryinfo = {
+  "id": 3104821,
+  "title": "Winter Rooftop",
+  "type": "doujinshi",
+  "language": "chinese",
+  "artists": [{"artist": "Aoi K."}],
+  "parodys": [{"parody": "Original", "url": "/series/original.html"}],
+  "characters": [],
+  "tags": [{"tag": "full color", "female": "1", "url": "/tag/fc.html"}],
+  "files": [
+    {"name": "001.png", "hash": "$_sampleHashA", "haswebp": 1, "hasavif": 1, "width": 1200, "height": 1800},
+    {"name": "002.jpg", "hash": "$_sampleHashB", "haswebp": 0, "hasavif": 0, "width": 1200, "height": 1800}
+  ]
+}
+''';
+
+const _sampleGgJs = '''
+function gg() {
+  var o = 0;
+  switch (g) {
+    case 2623:
+      o = 1;
+      break;
+  }
+  return { b: '1733200000/', s: s };
+}
+''';
+
+void main() {
+  test('parseNozomiIds and parseContentRangeTotal decode binary index', () {
+    final byteData = ByteData(8)
+      ..setInt32(0, 3104821, Endian.big)
+      ..setInt32(4, 3104822, Endian.big);
+
+    expect(
+      parseNozomiIds(byteData.buffer.asUint8List()),
+      <int>[3104821, 3104822],
+    );
+    expect(parseContentRangeTotal('bytes 0-7/160'), 160);
+    expect(extractHitomiId('/doujinshi/sample-3104821.html'), '3104821');
+  });
+
+  test('HitomiGgResolver resolves gg.js subdomains and image URLs', () {
+    // Last 3 chars of _sampleHashA = d0a -> int.parse('ad0', radix: 16) == 2768.
+    final resolver = HitomiGgResolver.parse('''
+var o = 0;
+switch (g) {
+  case 2768:
+}
+// b: '1733200000/'
+''');
+    const webpFile = HitomiFile(
+      name: '001.png',
+      hash: _sampleHashA,
+      hasWebp: true,
+      hasAvif: true,
+      width: 1200,
+      height: 1800,
+    );
+    const jpgFile = HitomiFile(
+      name: '002.jpg',
+      hash: _sampleHashB,
+      hasWebp: false,
+      hasAvif: false,
+      width: 1200,
+      height: 1800,
+    );
+
+    final url1 = resolver.urlFromHash(webpFile, hitomiDefaultBaseDomain);
+    final url2 = resolver.urlFromHash(jpgFile, hitomiDefaultBaseDomain);
+
+    expect(
+      url1,
+      'https://w2.gold-usergeneratedcontent.net/webp/1733200000/2768/$_sampleHashA.webp',
+    );
+    expect(
+      url2,
+      'https://w1.gold-usergeneratedcontent.net/images/1733200000/3872/$_sampleHashB.jpg',
+    );
+  });
+
+  test('buildHitomiSource decodes nozomi, detail js, and page urls end-to-end', () async {
+    final nozomiData = ByteData(4)..setInt32(0, 3104821, Endian.big);
+    final dio = Dio();
+    dio.httpClientAdapter = _MockHitomiAdapter(
+      nozomiBytes: nozomiData.buffer.asUint8List(),
+      galleryBlockHtml: _sampleGalleryBlock,
+      galleryInfoJs: _sampleGalleryJs,
+      ggJs: _sampleGgJs.replaceFirst('2623', '2768'),
+    );
+    final source = buildHitomiSource(network: HitomiNetwork(dio: dio));
+
+    final content = await source.loadSourceContent!(
+      const SourceContentQuery(
+        categoryKey: 'index-chinese.nozomi',
+        param: 'index-chinese.nozomi',
+      ),
+    );
+    expect(content.error, isFalse);
+    expect(content.data.maxPage, 2);
+    final brief = content.data.comics.single;
+    expect(brief.id, '3104821');
+    expect(brief.title, 'Winter Rooftop');
+    expect(brief.cover, endsWith('/webpbigtn/0/0a/$_sampleHashA.webp'));
+
+    final info = await source.loadComicInfo!('3104821');
+    expect(info.error, isFalse);
+    expect(info.data.authors, <String>['Aoi K.']);
+    expect(info.data.labels, contains('full color ♀'));
+    expect(info.data.chapterList.single.pageCount, 2);
+
+    final pages = await source.loadComicPages!('3104821', '1');
+    expect(pages.error, isFalse);
+    expect(pages.data, hasLength(2));
+    expect(pages.data.first, startsWith('https://w2.gold-usergeneratedcontent.net/'));
+  });
+}

@@ -82,8 +82,9 @@ void main() {
 
       expect(find.text('请作者喝杯咖啡'), findsOneWidget);
       expect(find.text('微信赞赏码'), findsOneWidget);
-      expect(wechatDonateQrUrl, startsWith('https://ywbmimg.yqzynkj.cn/'));
-      expect(alipayDonateQrUrl, startsWith('https://ywbmimg.yqzynkj.cn/'));
+      expect(wechatDonateQrAsset, 'assets/donate/wechat_qr.jpg');
+      expect(alipayDonateQrAsset, 'assets/donate/alipay_qr.jpg');
+      expect(find.byType(Image), findsOneWidget);
 
       await tester.tap(find.text('支付宝赞赏'));
       await tester.pumpAndSettle();

@@ -8,16 +8,17 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import '../../comic_source/comic_source.dart';
 import '../../database/favorites_helper.dart';
 import '../../database/read_record_helper.dart';
+import '../../foundation/app_data.dart';
 import '../../foundation/app_package_info.dart';
 import '../../foundation/download_manager.dart';
 import '../../foundation/download_task.dart';
 import '../../foundation/log.dart';
+import '../../foundation/source_session_notifier.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
 import '../common/source_account_profile.dart';
-import '../common/source_account_sheet.dart';
 
 typedef MineStatsLoader = MineStats Function();
 
@@ -47,6 +48,7 @@ class _MinePageState extends State<MinePage> {
     FavoriteNotifier.instance.addListener(_refreshStats);
     ReadRecordNotifier.instance.addListener(_refreshStats);
     DownloadManager.instance.addListener(_refreshStats);
+    SourceSessionNotifier.instance.addListener(_refreshSession);
   }
 
   @override
@@ -62,7 +64,13 @@ class _MinePageState extends State<MinePage> {
     FavoriteNotifier.instance.removeListener(_refreshStats);
     ReadRecordNotifier.instance.removeListener(_refreshStats);
     DownloadManager.instance.removeListener(_refreshStats);
+    SourceSessionNotifier.instance.removeListener(_refreshSession);
     super.dispose();
+  }
+
+  void _refreshSession() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   MineStats _readStats() {
@@ -96,9 +104,18 @@ class _MinePageState extends State<MinePage> {
     _refreshStats();
   }
 
-  Future<void> _openAccount(ComicSource source) async {
-    final changed = await showSourceAccountSheet(context, source);
-    if (changed && mounted) setState(() {});
+  Future<void> _handleAutoCheckIn() async {
+    final already = AppData.instance.checkedInToday;
+    if (!already) {
+      await AppData.instance.markCheckedInToday();
+      if (mounted) setState(() {});
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(already ? '今日已完成签到' : '已完成今日自动签到'),
+      ),
+    );
   }
 
   @override
@@ -106,6 +123,7 @@ class _MinePageState extends State<MinePage> {
     final accountSources = ComicSource.sources
         .where((source) => source.account != null)
         .toList(growable: false);
+    final checkedInToday = AppData.instance.checkedInToday;
     return Scaffold(
       backgroundColor: context.pageBackground,
       body: SafeArea(
@@ -125,24 +143,10 @@ class _MinePageState extends State<MinePage> {
             if (accountSources.isEmpty)
               _NoSourceCard(onTap: () => _open('/settings/sources'))
             else
-              for (final source in accountSources)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                  child: Builder(
-                    builder: (context) {
-                      final profile = SourceAccountProfile.fromSource(source);
-                      return _UserCard(
-                        source: source,
-                        profile: profile,
-                        onTap: profile.isLoggedIn
-                            ? () => _openAccount(source)
-                            : () => _open(
-                                '/login?source=${Uri.encodeQueryComponent(source.key)}',
-                              ),
-                      );
-                    },
-                  ),
-                ),
+              _UnifiedAccountBar(
+                sources: accountSources,
+                onTap: () => _open('/accounts'),
+              ),
             const SizedBox(height: AppSpacing.xs),
             _StatsRow(
               stats: _stats,
@@ -152,16 +156,16 @@ class _MinePageState extends State<MinePage> {
             ),
             const SizedBox(height: AppSpacing.lg),
             _MenuGroup(
-              title: '内容管理',
+              title: '个人',
               items: [
                 _MenuItem(
                   icon: Icons.history_rounded,
-                  label: '历史记录',
+                  label: '阅读历史',
                   onTap: () => _open('/history'),
                 ),
                 _MenuItem(
                   icon: Icons.download_rounded,
-                  label: '下载管理',
+                  label: '离线下载',
                   onTap: () => _open('/download'),
                 ),
                 _MenuItem(
@@ -169,22 +173,40 @@ class _MinePageState extends State<MinePage> {
                   label: '我的收藏',
                   onTap: () => _open('/favorites'),
                 ),
+                _MenuItem(
+                  icon: Icons.collections_bookmark_outlined,
+                  label: '单图收藏',
+                  onTap: () => _open('/image-favorites'),
+                ),
+                _MenuItem(
+                  icon: Icons.check_circle_outline_rounded,
+                  label: '自动签到',
+                  value: checkedInToday ? '今日已签' : '去签到',
+                  highlightValue: checkedInToday,
+                  onTap: _handleAutoCheckIn,
+                ),
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
             _MenuGroup(
-              title: '设置',
+              title: '功能',
               items: [
                 _MenuItem(
-                  icon: Icons.source_outlined,
-                  label: '源管理',
-                  onTap: () => _open('/settings/sources'),
+                  icon: Icons.live_tv_rounded,
+                  label: '影视中心',
+                  onTap: () => _open('/video'),
                 ),
                 _MenuItem(
-                  icon: Icons.menu_book_rounded,
-                  label: '阅读设置',
-                  onTap: () => _open('/settings/reader'),
+                  icon: Icons.speed_rounded,
+                  label: '源管理与测速',
+                  onTap: () => _open('/settings/sources'),
                 ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            _MenuGroup(
+              title: '更多',
+              items: [
                 _MenuItem(
                   icon: Icons.tune_rounded,
                   label: '应用设置',
@@ -258,35 +280,38 @@ class _NoSourceCard extends StatelessWidget {
   );
 }
 
-class _UserCard extends StatelessWidget {
-  const _UserCard({
-    required this.source,
-    required this.profile,
-    required this.onTap,
-  });
-  final ComicSource source;
-  final SourceAccountProfile profile;
+class _UnifiedAccountBar extends StatelessWidget {
+  const _UnifiedAccountBar({required this.sources, required this.onTap});
+
+  final List<ComicSource> sources;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = profile.isLoggedIn
-        ? profile.level == null
-              ? profile.sourceName
-              : '${profile.sourceName} · Lv.${profile.level}'
-        : profile.sourceStatus;
-    final avatarConfig = profile.avatarUrl == null
+    final profiles = [
+      for (final source in sources)
+        (source: source, profile: SourceAccountProfile.fromSource(source)),
+    ];
+    final signedIn = profiles.where((entry) => entry.profile.isLoggedIn).toList();
+    final primaryEntry = signedIn.isNotEmpty ? signedIn.first : null;
+    final avatarConfig = primaryEntry?.profile.avatarUrl == null
         ? null
-        : source.getThumbnailLoadingConfig?.call(profile.avatarUrl!);
+        : primaryEntry!.source.getThumbnailLoadingConfig?.call(
+            primaryEntry.profile.avatarUrl!,
+          );
     final avatarUrl = avatarConfig?['url'] is String
         ? avatarConfig!['url'] as String
-        : profile.avatarUrl;
+        : primaryEntry?.profile.avatarUrl;
     final avatarHeaders = _sourceImageHeaders(avatarConfig);
+    final subtitle = signedIn.isEmpty
+        ? '已登录 0/${sources.length} 源 · 点击登录账号'
+        : '已登录 ${signedIn.length}/${sources.length} 源 · ${signedIn.map((e) => e.profile.displayName).join(' / ')}';
+
     return _AccountContainer(
-      key: ValueKey('mine-account-${profile.sourceKey}'),
+      key: const Key('mine-unified-account-bar'),
       onTap: onTap,
       avatar: _Avatar(url: avatarUrl, headers: avatarHeaders),
-      title: profile.isLoggedIn ? profile.displayName : '点击登录',
+      title: '账号与登录管理',
       subtitle: subtitle,
     );
   }
@@ -539,10 +564,14 @@ class _MenuItem extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.value,
+    this.highlightValue = false,
   });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final String? value;
+  final bool highlightValue;
 
   @override
   Widget build(BuildContext context) => InkWell(
@@ -567,6 +596,8 @@ class _MenuItem extends StatelessWidget {
           Expanded(
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w500,
@@ -574,6 +605,19 @@ class _MenuItem extends StatelessWidget {
               ),
             ),
           ),
+          if (value != null) ...[
+            Text(
+              value!,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: highlightValue ? FontWeight.w600 : FontWeight.w400,
+                color: highlightValue
+                    ? context.successColor
+                    : context.tertiaryTextColor,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xxs),
+          ],
           Icon(
             Icons.chevron_right_rounded,
             size: 20,

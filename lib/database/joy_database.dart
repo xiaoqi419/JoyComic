@@ -35,7 +35,7 @@ class JoyDatabase {
   static final JoyDatabase instance = JoyDatabase._();
 
   /// 核心库当前 schema 版本。
-  static const int coreSchemaVersion = 1;
+  static const int coreSchemaVersion = 2;
 
   final DatabaseDirectoryProvider _databaseDirectory;
   final DatabaseOpener _openDatabase;
@@ -124,6 +124,8 @@ class JoyDatabase {
       ''');
 
       _migrateFavorites(db);
+      _migrateFavoriteFolders(db);
+      _migrateImageFavorites(db);
       _migrateReadRecords(db);
 
       db.execute('''
@@ -202,6 +204,13 @@ class JoyDatabase {
       name: 'favorited_at',
       definition: 'INTEGER NOT NULL DEFAULT 0',
     );
+    _addColumnIfMissing(
+      db,
+      table: 'favorites',
+      columns: columns,
+      name: 'folder',
+      definition: "TEXT NOT NULL DEFAULT '默认收藏'",
+    );
 
     final primaryKey = _primaryKeyColumns(db, 'favorites');
     if (primaryKey.toSet().containsAll(<String>{'source_key', 'comic_id'}) &&
@@ -213,11 +222,12 @@ class JoyDatabase {
     _createFavoritesTable(db, table: 'favorites_migration');
     db.execute('''
       INSERT OR REPLACE INTO favorites_migration
-        (source_key, comic_id, title, cover_url, author, favorited_at)
+        (source_key, comic_id, title, cover_url, author, favorited_at, folder)
       SELECT
         COALESCE(source_key, ''), COALESCE(comic_id, ''),
         COALESCE(title, ''), COALESCE(cover_url, ''),
-        COALESCE(author, ''), COALESCE(favorited_at, 0)
+        COALESCE(author, ''), COALESCE(favorited_at, 0),
+        COALESCE(NULLIF(folder, ''), '默认收藏')
       FROM favorites
       ORDER BY favorited_at ASC, rowid ASC
     ''');
@@ -347,7 +357,36 @@ class JoyDatabase {
         cover_url TEXT NOT NULL DEFAULT '',
         author TEXT NOT NULL DEFAULT '',
         favorited_at INTEGER NOT NULL DEFAULT 0,
+        folder TEXT NOT NULL DEFAULT '默认收藏',
         PRIMARY KEY (source_key, comic_id)
+      )
+    ''');
+  }
+
+  static void _migrateFavoriteFolders(Database db) {
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS favorite_folders (
+        name TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    db.execute(
+      "INSERT OR IGNORE INTO favorite_folders (name, created_at) VALUES ('默认收藏', 0)",
+    );
+  }
+
+  static void _migrateImageFavorites(Database db) {
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS image_favorites (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_key TEXT NOT NULL,
+        comic_id TEXT NOT NULL,
+        comic_title TEXT NOT NULL DEFAULT '',
+        ep_id TEXT NOT NULL DEFAULT '1',
+        page_index INTEGER NOT NULL DEFAULT 0,
+        image_url TEXT NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (source_key, comic_id, ep_id, page_index)
       )
     ''');
   }

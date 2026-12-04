@@ -12,17 +12,22 @@ import 'comic_source/source_registry.dart';
 import 'comic_source/source_speed_test.dart';
 import 'database/favorites_helper.dart';
 import 'database/joy_database.dart';
+import 'foundation/cache_manager.dart';
 import 'foundation/download_manager.dart';
 import 'foundation/app_data.dart';
 import 'foundation/log.dart';
+import 'foundation/tag_translator.dart';
 import 'theme/app_theme.dart';
 import 'views/auth/login_page.dart';
+import 'views/auth/nhentai_verify_page.dart';
+import 'views/common/privacy_gate.dart';
 import 'views/common/source_content_page.dart';
 import 'views/detail/detail_chapters_page.dart';
 import 'views/detail/detail_comments_page.dart';
 import 'views/detail/detail_page.dart';
 import 'views/download/download_page.dart';
 import 'views/favorites/favorites_page.dart';
+import 'views/favorites/image_favorites_page.dart';
 import 'views/history/history_page.dart';
 import 'views/image_search/image_search_page.dart';
 import 'views/main_scaffold.dart';
@@ -31,6 +36,7 @@ import 'views/reader/reader.dart' show readerRouteNetworkLoader;
 import 'views/reader_v2/reader_v2.dart';
 import 'views/reader/state/comic_state.dart';
 import 'views/search/search_page.dart';
+import 'views/settings/accounts_page.dart';
 import 'views/settings/reader_settings_page.dart';
 import 'views/settings/settings_page.dart';
 import 'views/settings/about_page.dart';
@@ -75,6 +81,15 @@ Future<void> main() async {
       SourceSpeedTester.instance.testAllEnabledSources(applyFastest: true),
     );
     await DownloadManager.instance.initialize();
+    unawaited(TagTranslator.instance.ensureLoaded());
+    final cacheLimitMb = AppData.instance.cacheLimitMb;
+    if (cacheLimitMb > 0) {
+      unawaited(
+        CacheManager.create()
+            .then((m) => m.enforceCacheLimit(maxBytes: cacheLimitMb * 1024 * 1024))
+            .catchError((_) => 0),
+      );
+    }
   } finally {
     FlutterNativeSplash.remove();
   }
@@ -152,12 +167,24 @@ final appRouter = GoRouter(
       path: '/favorites',
       builder: (context, state) => const FavoritesPage(),
     ),
+    GoRoute(
+      path: '/image-favorites',
+      builder: (context, state) => const ImageFavoritesPage(),
+    ),
     GoRoute(path: '/history', builder: (context, state) => const HistoryPage()),
     GoRoute(
       path: '/login',
       builder: (context, state) => LoginPage(
         initialSourceKey: state.uri.queryParameters['source'] ?? 'jm',
       ),
+    ),
+    GoRoute(
+      path: '/nhentai/verify',
+      builder: (context, state) => const NhentaiVerifyPage(),
+    ),
+    GoRoute(
+      path: '/accounts',
+      builder: (context, state) => const AccountsPage(),
     ),
     GoRoute(
       path: '/settings',
@@ -299,6 +326,8 @@ class JoyComicApp extends StatelessWidget {
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: themeMode,
+          builder: (context, child) =>
+              PrivacyGate(child: child ?? const SizedBox.shrink()),
         );
       },
     );

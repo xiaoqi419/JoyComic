@@ -1,16 +1,24 @@
 /// Built-in native source adapters for complex crypto and image-descrambling sources.
 library;
 
+import '../../network/eh/eh_network.dart';
+import '../../network/hitomi/hitomi_network.dart';
+import '../../network/htmanga/htmanga_network.dart';
 import '../../network/jm/jm_headers.dart';
 import '../../network/jm/jm_image.dart';
 import '../../network/jm/jm_network.dart'
     show jmBuiltInDomains, jmBuiltInImgUrls;
+import '../../network/nhentai/nhentai_network.dart';
 import '../../network/picacg/picacg_media.dart';
 import '../../network/picacg/picacg_network.dart' show picacgApiHosts;
 import '../comic_source.dart';
 import '../source_adapter.dart';
 import '../source_speed_test.dart';
+import 'eh.dart';
+import 'hitomi.dart';
+import 'htmanga.dart';
 import 'jm.dart';
+import 'nhentai.dart';
 import 'picacg.dart';
 
 /// Native Dart adapter for PicACG (HMAC-SHA256 headers and channel selection).
@@ -158,4 +166,196 @@ class JmSourceAdapter extends ComicSourceAdapter {
 
   @override
   ComicSource buildSource() => buildJmSource();
+}
+
+/// Native Dart adapter for 绅士漫画 (Htmanga HTML/DOM scraping).
+class HtmangaSourceAdapter extends ComicSourceAdapter {
+  const HtmangaSourceAdapter();
+
+  @override
+  SourceDescriptor get descriptor => const SourceDescriptor(
+        key: 'htmanga',
+        name: '绅士漫画',
+        version: '1.0.0',
+        kind: SourceAdapterKind.native,
+        description: '内置绅士漫画原生适配器（HTML/DOM 分类与画廊解析）',
+        capabilities: SourceCapabilities(
+          supportsHome: true,
+          supportsCategories: true,
+          supportsSearch: true,
+          supportsFavorites: true,
+        ),
+      );
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      <SourceEndpointCandidate>[
+        for (final domain in htmangaBuiltInDomains)
+          SourceEndpointCandidate(
+            url: domain,
+            label: Uri.tryParse(domain)?.host ?? domain,
+            kind: EndpointKind.api,
+            probePath: '/albums.html',
+          ),
+      ];
+
+  @override
+  void applyFastestEndpoints(
+    ComicSource source, {
+    String? apiUrl,
+    String? imageUrl,
+  }) {
+    final cleanApi = (apiUrl ?? '').trim();
+    if (cleanApi.isEmpty) return;
+    HtmangaNetwork.instance.setBaseUrl(cleanApi);
+    source.data['apiBaseUrl'] = HtmangaNetwork.instance.baseUrl;
+    source.saveData();
+  }
+
+  @override
+  ComicSource buildSource() => buildHtmangaSource();
+}
+
+/// Native Dart adapter for Hitomi.la (binary .nozomi + gg.js dynamic resolver).
+class HitomiSourceAdapter extends ComicSourceAdapter {
+  const HitomiSourceAdapter();
+
+  @override
+  SourceDescriptor get descriptor => const SourceDescriptor(
+        key: 'hitomi',
+        name: 'Hitomi.la',
+        version: '1.0.0',
+        kind: SourceAdapterKind.native,
+        description: '内置 Hitomi.la 原生适配器（二进制 .nozomi 与 gg.js 解析）',
+        capabilities: SourceCapabilities(
+          supportsHome: true,
+          supportsCategories: true,
+          supportsSearch: true,
+          requiresLogin: false,
+        ),
+      );
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      <SourceEndpointCandidate>[
+        for (final domain in hitomiBuiltInDomains)
+          SourceEndpointCandidate(
+            url: 'https://ltn.$domain',
+            label: domain,
+            kind: EndpointKind.api,
+            probePath: '/gg.js',
+          ),
+      ];
+
+  @override
+  void applyFastestEndpoints(
+    ComicSource source, {
+    String? apiUrl,
+    String? imageUrl,
+  }) {
+    final cleanApi = (apiUrl ?? '').trim();
+    if (cleanApi.isEmpty) return;
+    HitomiNetwork.instance.setBaseDomain(cleanApi);
+    source.data['apiBaseUrl'] = HitomiNetwork.instance.baseDomain;
+    source.saveData();
+  }
+
+  @override
+  ComicSource buildSource() => buildHitomiSource();
+}
+
+/// Native Dart adapter for E-Hentai / ExHentai (HTML/DOM scraping + Cookie auth).
+class EhSourceAdapter extends ComicSourceAdapter {
+  const EhSourceAdapter();
+
+  @override
+  SourceDescriptor get descriptor => const SourceDescriptor(
+        key: 'eh',
+        name: 'E-Hentai',
+        version: '1.0.0',
+        kind: SourceAdapterKind.native,
+        description: '内置 E-Hentai / ExHentai 原生适配器（画廊解析与 Cookie 鉴权）',
+        capabilities: SourceCapabilities(
+          supportsHome: true,
+          supportsCategories: true,
+          supportsSearch: true,
+          supportsComments: true,
+        ),
+      );
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      <SourceEndpointCandidate>[
+        for (final domain in ehBuiltInDomains)
+          SourceEndpointCandidate(
+            url: domain,
+            label: Uri.tryParse(domain)?.host ?? domain,
+            kind: EndpointKind.api,
+            probePath: '/popular',
+          ),
+      ];
+
+  @override
+  void applyFastestEndpoints(
+    ComicSource source, {
+    String? apiUrl,
+    String? imageUrl,
+  }) {
+    final cleanApi = (apiUrl ?? '').trim();
+    if (cleanApi.isEmpty) return;
+    EhNetwork.instance.setBaseUrl(cleanApi);
+    source.data['apiBaseUrl'] = EhNetwork.instance.baseUrl;
+    source.saveData();
+  }
+
+  @override
+  ComicSource buildSource() => buildEhSource();
+}
+
+/// Native Dart adapter for nHentai (HTML/JSON scraping).
+class NhentaiSourceAdapter extends ComicSourceAdapter {
+  const NhentaiSourceAdapter();
+
+  @override
+  SourceDescriptor get descriptor => const SourceDescriptor(
+        key: 'nhentai',
+        name: 'nHentai',
+        version: '1.0.0',
+        kind: SourceAdapterKind.native,
+        description: '内置 nHentai 原生适配器（本子解析、评论与相关推荐）',
+        capabilities: SourceCapabilities(
+          supportsHome: true,
+          supportsCategories: true,
+          supportsSearch: true,
+          supportsComments: true,
+        ),
+      );
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      <SourceEndpointCandidate>[
+        for (final domain in nhentaiBuiltInDomains)
+          SourceEndpointCandidate(
+            url: domain,
+            label: Uri.tryParse(domain)?.host ?? domain,
+            kind: EndpointKind.api,
+            probePath: '/',
+          ),
+      ];
+
+  @override
+  void applyFastestEndpoints(
+    ComicSource source, {
+    String? apiUrl,
+    String? imageUrl,
+  }) {
+    final cleanApi = (apiUrl ?? '').trim();
+    if (cleanApi.isEmpty) return;
+    NhentaiNetwork.instance.setBaseUrl(cleanApi);
+    source.data['apiBaseUrl'] = NhentaiNetwork.instance.baseUrl;
+    source.saveData();
+  }
+
+  @override
+  ComicSource buildSource() => buildNhentaiSource();
 }

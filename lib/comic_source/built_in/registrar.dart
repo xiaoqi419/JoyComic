@@ -11,7 +11,18 @@ import 'native_adapters.dart';
 void registerBuiltInSources() {
   SourceRegistry.registerAdapter(const PicacgSourceAdapter());
   SourceRegistry.registerAdapter(const JmSourceAdapter());
+  SourceRegistry.registerAdapter(const HtmangaSourceAdapter());
+  SourceRegistry.registerAdapter(const HitomiSourceAdapter());
+  SourceRegistry.registerAdapter(const EhSourceAdapter());
+  SourceRegistry.registerAdapter(const NhentaiSourceAdapter());
 }
 
 /// 默认启用的内置源 key 列表。
-const defaultEnabledSources = <String>{'picacg', 'jm'};
+const defaultEnabledSources = <String>{
+  'picacg',
+  'jm',
+  'htmanga',
+  'hitomi',
+  'eh',
+  'nhentai',
+};

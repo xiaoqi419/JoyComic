@@ -404,6 +404,31 @@ void main() {
     expect(find.text('暂无可用分类源'), findsOneWidget);
     expect(find.byType(TabBar), findsNothing);
   });
+
+  testWidgets('renders 5 category-capable sources cleanly in scrollable pill bar', (
+    tester,
+  ) async {
+    ComicSource.sources.addAll([
+      _source('picacg', '哔咔漫画', '哔咔分类'),
+      _source('jm', '禁漫天堂', '禁漫分类'),
+      _source('htmanga', '绅士漫画', '绅士分类'),
+      _source('hitomi', 'Hitomi.la', 'Hitomi分类'),
+      _source('eh', 'E-Hentai', 'EH分类'),
+    ]);
+
+    await tester.pumpWidget(const MaterialApp(home: CategoryPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('category-source-tab-jm')), findsOneWidget);
+    expect(find.byKey(const ValueKey('category-source-tab-picacg')), findsOneWidget);
+    expect(find.byKey(const ValueKey('category-source-tab-htmanga')), findsOneWidget);
+    expect(find.text('禁漫分类'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('category-source-tab-htmanga')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('绅士分类'), findsOneWidget);
+  });
 }
 
 ComicSource _source(

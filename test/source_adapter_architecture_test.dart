@@ -111,7 +111,17 @@ void main() {
     registerBuiltInSources();
 
     final descriptors = SourceRegistry.allDescriptors;
-    expect(descriptors.map((d) => d.key), containsAll(<String>['picacg', 'jm']));
+    expect(
+      descriptors.map((d) => d.key),
+      containsAll(<String>[
+        'picacg',
+        'jm',
+        'htmanga',
+        'hitomi',
+        'eh',
+        'nhentai',
+      ]),
+    );
 
     final picacg = SourceRegistry.findDescriptor('picacg')!;
     expect(picacg.name, '哔咔');

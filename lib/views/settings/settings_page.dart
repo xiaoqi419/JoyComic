@@ -29,8 +29,6 @@ import '../../foundation/webdav_config_store.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
-import '../common/source_account_profile.dart';
-import '../common/source_account_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -240,26 +238,228 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _openAccount(
-    ComicSource source,
-    SourceAccountProfile profile,
-  ) async {
-    if (!profile.isLoggedIn) {
-      await context.push(
-        '/login?source=${Uri.encodeQueryComponent(source.key)}',
-      );
-      if (mounted) setState(() {});
-      return;
+  String _homeSourceLabel() {
+    final key = AppData.instance.homeDefaultSource;
+    if (key == 'all') return '全部源';
+    final matched = ComicSource.find(key);
+    if (matched != null) return matched.name;
+    return switch (key) {
+      'jm' => '禁漫',
+      'picacg' => '哔咔',
+      _ => key,
+    };
+  }
+
+  Future<void> _pickHomeDefaultSource() async {
+    final homeSources = ComicSource.sources
+        .where((source) => source.loadHomeSections != null)
+        .toList(growable: false);
+    final options = <(String, String)>[
+      if (homeSources.isEmpty) ...const [
+        ('jm', '禁漫天堂（默认）'),
+        ('picacg', '哔咔漫画'),
+      ] else
+        for (final source in homeSources) (source.key, source.name),
+      ('all', '全部源（多源混排）'),
+    ];
+    final current = AppData.instance.homeDefaultSource;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                child: Text(
+                  '首页默认源',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              for (final (key, label) in options)
+                ListTile(
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppRadius.brMd,
+                  ),
+                  title: Text(label),
+                  trailing: current == key
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: sheetContext.colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => Navigator.of(sheetContext).pop(key),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    await AppData.instance.setHomeDefaultSource(picked);
+    if (mounted) setState(() {});
+  }
+
+  String _cacheLimitLabel() {
+    final mb = AppData.instance.cacheLimitMb;
+    if (mb <= 0) return '不限';
+    if (mb >= 1024 && mb % 1024 == 0) return '${mb ~/ 1024} GB';
+    return '$mb MB';
+  }
+
+  Future<void> _pickCacheLimit() async {
+    const options = <(int, String)>[
+      (512, '512 MB'),
+      (1024, '1 GB（推荐）'),
+      (2048, '2 GB'),
+      (0, '不限（手动清理）'),
+    ];
+    final current = AppData.instance.cacheLimitMb;
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: context.surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                child: Text(
+                  '缓存上限自动清理',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              for (final (mb, label) in options)
+                ListTile(
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppRadius.brMd,
+                  ),
+                  title: Text(label),
+                  trailing: current == mb
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: sheetContext.colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => Navigator.of(sheetContext).pop(mb),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    await AppData.instance.setCacheLimitMb(picked);
+    if (picked > 0) {
+      final manager = await _cacheManager;
+      await manager.enforceCacheLimit(maxBytes: picked * 1024 * 1024);
+      await _refreshCacheSize();
+    } else if (mounted) {
+      setState(() {});
     }
-    final changed = await showSourceAccountSheet(context, source);
-    if (changed && mounted) setState(() {});
+  }
+
+  Future<void> _configureAppLockPin() async {
+    final alreadyEnabled = AppData.instance.hasAppLockPin;
+    final ctrl = TextEditingController();
+    String? errorMsg;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setLocal) => AlertDialog(
+          title: Text(alreadyEnabled ? '管理应用锁密码' : '设置应用锁密码'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                alreadyEnabled
+                    ? '输入当前密码以关闭应用锁，或输入新密码覆盖：'
+                    : '请输入 4-8 位数字密码，启用后冷启动及切回后台将要求解锁：',
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              TextField(
+                key: const Key('settings-pin-input'),
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  hintText: alreadyEnabled ? '当前密码或新密码' : '输入 4-8 位密码',
+                  errorText: errorMsg,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            if (alreadyEnabled)
+              TextButton(
+                onPressed: () {
+                  if (!AppData.instance.verifyAppLockPin(ctrl.text.trim())) {
+                    setLocal(() => errorMsg = '当前密码不正确');
+                    return;
+                  }
+                  Navigator.pop(dialogContext, '__clear__');
+                },
+                child: const Text('关闭密码锁'),
+              ),
+            FilledButton(
+              onPressed: () {
+                final pin = ctrl.text.trim();
+                if (pin.length < 4 || pin.length > 8) {
+                  setLocal(() => errorMsg = '密码长度需在 4-8 位之间');
+                  return;
+                }
+                Navigator.pop(dialogContext, pin);
+              },
+              child: Text(alreadyEnabled ? '更新密码' : '启用'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (action == null || !mounted) return;
+    if (action == '__clear__') {
+      await AppData.instance.setAppLockPin(null);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已关闭应用锁密码')),
+        );
+      }
+    } else {
+      await AppData.instance.setAppLockPin(action);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('应用锁密码已生效')),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final accountSources = ComicSource.sources
-        .where((source) => source.account != null)
-        .toList(growable: false);
     final enabledSourceCount = ComicSource.sources.length;
     final jmSource = ComicSource.find('jm');
     final picaSource = ComicSource.find('picacg');
@@ -277,68 +477,90 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Column(
           children: [
             _SettingsGroup(
-              title: '漫画源',
+              title: '浏览',
               items: [
                 _SettingsItem(
-                  icon: Icons.source_outlined,
-                  label: '源管理',
-                  value: '$enabledSourceCount 个已启用',
-                  onTap: _openSourceManager,
+                  icon: Icons.home_outlined,
+                  label: '首页默认源',
+                  value: _homeSourceLabel(),
+                  onTap: _pickHomeDefaultSource,
                 ),
               ],
             ),
             _SettingsGroup(
-              title: '账号',
+              title: '漫画源',
               items: [
-                if (accountSources.isEmpty)
-                  const _SettingsItem(
-                    icon: Icons.person_off_outlined,
-                    label: '暂无可登录源',
-                    value: '请先启用漫画源',
-                  )
-                else
-                  for (final source in accountSources)
-                    Builder(
-                      builder: (context) {
-                        final profile = SourceAccountProfile.fromSource(source);
-                        return _SettingsItem(
-                          icon: Icons.account_circle_outlined,
-                          label: '${profile.sourceName}账号',
-                          value: profile.settingsStatus,
-                          onTap: () => _openAccount(source, profile),
-                        );
-                      },
-                    ),
-              ],
-            ),
-            _SettingsGroup(
-              title: '线路与域名',
-              items: [
+                _SettingsItem(
+                  icon: Icons.source_outlined,
+                  label: '源管理与测速',
+                  value: '$enabledSourceCount 个',
+                  onTap: _openSourceManager,
+                ),
                 if (jmSource != null)
                   const _SettingsItem(
                     icon: Icons.speed_rounded,
                     label: '禁漫线路与图床测速',
-                    value: '分流、图床、API 域名',
                     route: '/settings/source?source=jm',
                   ),
                 if (picaSource != null)
                   const _SettingsItem(
                     icon: Icons.dns_outlined,
                     label: '哔咔接入域名',
-                    value: '直连与中转',
                     route: '/settings/source?source=picacg',
                   ),
               ],
             ),
+            _SettingsGroup(
+              title: '阅读',
+              items: [
+                _SettingsItem(
+                  icon: Icons.menu_book_rounded,
+                  label: '阅读设置',
+                  onTap: _openReaderSettings,
+                ),
+                _SettingsItem(
+                  icon: Icons.swap_horiz_rounded,
+                  label: '默认阅读模式',
+                  value: ReaderConf.instance.readMode.displayName,
+                  onTap: _openReaderSettings,
+                ),
+              ],
+            ),
             const _SettingsGroup(title: '外观', items: [_ThemeModeItem()]),
             _SettingsGroup(
-              title: '数据与存储',
+              title: '隐私与安全',
+              items: [
+                _SettingsSwitchItem(
+                  icon: Icons.blur_on_rounded,
+                  label: '切后台模糊遮罩',
+                  value: AppData.instance.privacyBlurOnBackground,
+                  onChanged: (next) async {
+                    await AppData.instance.setPrivacyBlurOnBackground(next);
+                    if (mounted) setState(() {});
+                  },
+                ),
+                _SettingsItem(
+                  icon: Icons.lock_outline_rounded,
+                  label: '应用锁密码',
+                  value: AppData.instance.hasAppLockPin ? '已开启' : '未设置',
+                  onTap: _configureAppLockPin,
+                ),
+              ],
+            ),
+            _SettingsGroup(
+              title: '存储与同步',
               items: [
                 _SettingsItem(
                   icon: Icons.cloud_sync_outlined,
                   label: 'WebDAV 同步',
                   value: _webDavStatus,
                   onTap: _openWebDavSettings,
+                ),
+                _SettingsItem(
+                  icon: Icons.auto_delete_outlined,
+                  label: '缓存上限自动清理',
+                  value: _cacheLimitLabel(),
+                  onTap: _pickCacheLimit,
                 ),
                 _SettingsItem(
                   icon: Icons.cleaning_services_outlined,
@@ -354,37 +576,36 @@ class _SettingsPageState extends State<SettingsPage> {
                 _SettingsItem(
                   icon: Icons.delete_sweep_outlined,
                   label: '删除已完成下载',
-                  value: '危险操作',
+                  value: '清空',
                   onTap: _loadingCache ? null : _clearCompletedDownloads,
                   iconColor: context.colorScheme.error,
                 ),
               ],
             ),
             _SettingsGroup(
-              title: '阅读',
-              items: [
-                _SettingsItem(
-                  icon: Icons.menu_book_rounded,
-                  label: '阅读设置',
-                  onTap: _openReaderSettings,
-                ),
-                _SettingsItem(
-                  icon: Icons.swap_horiz_rounded,
-                  label: '默认阅读模式',
-                  value: ReaderConf.instance.readMode.displayName,
-                ),
-              ],
-            ),
-            _SettingsGroup(
               title: '关于',
               items: [
+                _SettingsSwitchItem(
+                  icon: Icons.event_available_outlined,
+                  label: '每日自动签到',
+                  value: AppData.instance.autoCheckIn,
+                  onChanged: (next) async {
+                    await AppData.instance.setAutoCheckIn(next);
+                    if (mounted) setState(() {});
+                  },
+                ),
+                const _SettingsItem(
+                  icon: Icons.article_outlined,
+                  label: '诊断日志',
+                  route: '/logs',
+                ),
                 FutureBuilder<AppPackageInfo>(
                   future: _packageInfo,
                   builder: (context, snapshot) {
                     final info = snapshot.data ?? AppPackageInfo.fallback;
                     return _SettingsItem(
                       icon: Icons.info_outline_rounded,
-                      label: '版本',
+                      label: '检查更新',
                       value: snapshot.connectionState == ConnectionState.done
                           ? info.version
                           : '读取中…',
@@ -397,11 +618,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.code_rounded,
                   label: '开源说明',
                   route: '/about',
-                ),
-                const _SettingsItem(
-                  icon: Icons.article_outlined,
-                  label: '诊断日志',
-                  route: '/logs',
                 ),
               ],
             ),
@@ -526,6 +742,45 @@ class _SettingsItem extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SettingsSwitchItem extends StatelessWidget {
+  const _SettingsSwitchItem({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: context.colorScheme.primary),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, color: context.primaryTextColor),
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
       ),
     );
   }

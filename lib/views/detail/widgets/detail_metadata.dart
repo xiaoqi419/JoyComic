@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../foundation/tag_translator.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_theme_context.dart';
@@ -37,68 +38,65 @@ class DetailMetadata extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final metrics = <({IconData icon, String label, String value})>[
+      if (viewCount != null)
+        (
+          icon: Icons.visibility_outlined,
+          label: '阅读',
+          value: _formatCount(viewCount),
+        ),
+      if (likeCount != null)
+        (
+          icon: Icons.favorite_border_rounded,
+          label: '喜欢',
+          value: _formatCount(likeCount),
+        ),
+      if (commentCount != null)
+        (
+          icon: Icons.chat_bubble_outline_rounded,
+          label: '评论',
+          value: _formatCount(commentCount),
+        ),
+      (
+        icon: Icons.menu_book_outlined,
+        label: '章节',
+        value: chapterCount.toString(),
+      ),
+    ];
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.all(AppSpacing.sm + 2),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: AppSpacing.sm,
+            ),
             decoration: BoxDecoration(
-              color: context.surfaceColor,
+              color: context.semanticColors.surfaceMuted,
               borderRadius: AppRadius.brCard,
               border: Border.all(color: context.hairlineBorderColor),
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final metrics =
-                    <({IconData icon, String label, String value})>[
-                      if (viewCount != null)
-                        (
-                          icon: Icons.visibility_outlined,
-                          label: '阅读',
-                          value: _formatCount(viewCount),
-                        ),
-                      if (likeCount != null)
-                        (
-                          icon: Icons.favorite_border_rounded,
-                          label: '喜欢',
-                          value: _formatCount(likeCount),
-                        ),
-                      if (commentCount != null)
-                        (
-                          icon: Icons.chat_bubble_outline_rounded,
-                          label: '评论',
-                          value: _formatCount(commentCount),
-                        ),
-                      (
-                        icon: Icons.menu_book_outlined,
-                        label: '章节',
-                        value: chapterCount.toString(),
-                      ),
-                    ];
-                final columns = constraints.maxWidth >= 720
-                    ? metrics.length.clamp(1, 4)
-                    : metrics.length >= 3
-                    ? 2
-                    : metrics.length.clamp(1, 2);
-                final width =
-                    (constraints.maxWidth - AppSpacing.sm * (columns - 1)) /
-                    columns;
-                return Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    for (final metric in metrics)
-                      _Metric(
-                        width: width,
-                        icon: metric.icon,
-                        label: metric.label,
-                        value: metric.value,
-                      ),
-                  ],
-                );
-              },
+            child: Row(
+              children: [
+                for (var i = 0; i < metrics.length; i++) ...[
+                  Expanded(
+                    child: _Metric(
+                      icon: metrics[i].icon,
+                      label: metrics[i].label,
+                      value: metrics[i].value,
+                    ),
+                  ),
+                  if (i != metrics.length - 1)
+                    Container(
+                      width: 1,
+                      height: 24,
+                      color: context.hairlineBorderColor,
+                    ),
+                ],
+              ],
             ),
           ),
           if (jmNumber != null && jmNumber!.trim().isNotEmpty) ...[
@@ -131,6 +129,7 @@ class DetailMetadata extends StatelessWidget {
               values: categories,
               keyPrefix: 'category',
               semanticsPrefix: '打开分类',
+              translateValues: true,
               onTap: onCategoryTap,
             ),
           ],
@@ -141,6 +140,7 @@ class DetailMetadata extends StatelessWidget {
               values: labels,
               keyPrefix: 'label',
               semanticsPrefix: '搜索标签',
+              translateValues: true,
               onTap: onLabelTap,
             ),
           ],
@@ -152,35 +152,50 @@ class DetailMetadata extends StatelessWidget {
 
 class _Metric extends StatelessWidget {
   const _Metric({
-    required this.width,
     required this.icon,
     required this.label,
     required this.value,
   });
 
-  final double width;
   final IconData icon;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: context.secondaryTextColor),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: Text(
-              '$value $label',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.meta(context).copyWith(
-                color: context.primaryTextColor,
-                fontWeight: FontWeight.w700,
-              ),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.section(context).copyWith(
+              fontSize: 14,
+              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             ),
+          ),
+          const SizedBox(height: 2),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: context.secondaryTextColor),
+              const SizedBox(width: 3),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.meta(context).copyWith(
+                    fontSize: 11.5,
+                    color: context.secondaryTextColor,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -195,6 +210,7 @@ class _MetadataGroup extends StatelessWidget {
     required this.keyPrefix,
     required this.semanticsPrefix,
     required this.onTap,
+    this.translateValues = false,
   });
 
   final String title;
@@ -202,6 +218,7 @@ class _MetadataGroup extends StatelessWidget {
   final String keyPrefix;
   final String semanticsPrefix;
   final ValueChanged<String> onTap;
+  final bool translateValues;
 
   @override
   Widget build(BuildContext context) {
@@ -221,11 +238,18 @@ class _MetadataGroup extends StatelessWidget {
             runSpacing: AppSpacing.xs,
             children: [
               for (final value in values)
-                _MetadataChip(
-                  key: ValueKey<String>('detail-metadata-$keyPrefix-$value'),
-                  semanticsLabel: '$semanticsPrefix $value',
-                  label: value,
-                  onTap: () => onTap(value),
+                Builder(
+                  builder: (context) {
+                    final display = translateValues
+                        ? TagTranslator.instance.translateTag(value)
+                        : value;
+                    return _MetadataChip(
+                      key: ValueKey<String>('detail-metadata-$keyPrefix-$value'),
+                      semanticsLabel: '$semanticsPrefix $display',
+                      label: display,
+                      onTap: () => onTap(value),
+                    );
+                  },
                 ),
             ],
           ),

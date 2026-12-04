@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
+import '../../../database/image_favorites_helper.dart';
 import '../../../theme/app_gradients.dart';
 import '../providers/reader_provider.dart' hide ReaderImage;
 import '../utils/reader_utils.dart';
@@ -73,6 +74,7 @@ class ReaderAppBar extends StatelessWidget {
                 ],
               ),
             ),
+            _BookmarkCurrentPageButton(foreground: foreground),
             IconButton(
               key: const Key('reader-logs-expanded'),
               tooltip: '查看诊断日志',
@@ -88,6 +90,89 @@ class ReaderAppBar extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _BookmarkCurrentPageButton extends StatefulWidget {
+  const _BookmarkCurrentPageButton({required this.foreground});
+
+  final Color foreground;
+
+  @override
+  State<_BookmarkCurrentPageButton> createState() =>
+      _BookmarkCurrentPageButtonState();
+}
+
+class _BookmarkCurrentPageButtonState
+    extends State<_BookmarkCurrentPageButton> {
+  void _toggle(BuildContext context) {
+    final reader = context.reader;
+    if (reader.images.isEmpty) return;
+    final pageIdx = reader.pageNo.clamp(0, reader.images.length - 1);
+    final imageUrl = reader.images[pageIdx].url;
+    final helper = ImageFavoritesHelper();
+    try {
+      final saved = helper.isFavorited(
+        sourceKey: reader.sourceKey,
+        comicId: reader.id,
+        epId: reader.chapter.id,
+        pageIndex: pageIdx,
+      );
+      if (saved) {
+        helper.remove(
+          sourceKey: reader.sourceKey,
+          comicId: reader.id,
+          epId: reader.chapter.id,
+          pageIndex: pageIdx,
+        );
+      } else {
+        helper.add(
+          sourceKey: reader.sourceKey,
+          comicId: reader.id,
+          comicTitle: reader.title,
+          epId: reader.chapter.id,
+          pageIndex: pageIdx,
+          imageUrl: imageUrl,
+        );
+      }
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(saved ? '已取消单图收藏' : '已收藏第 ${pageIdx + 1} 页到单图收藏'),
+        ),
+      );
+    } catch (_) {
+      // Skip quietly if database is uninitialized in isolated widget tests.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.selector((p) => (p.pageNo, p.chapter.id, p.images));
+    final images = state.$3;
+    if (images.isEmpty) return const SizedBox.shrink();
+    final pageIdx = state.$1.clamp(0, images.length - 1);
+    final reader = context.reader;
+    var isSaved = false;
+    try {
+      isSaved = ImageFavoritesHelper().isFavorited(
+        sourceKey: reader.sourceKey,
+        comicId: reader.id,
+        epId: state.$2,
+        pageIndex: pageIdx,
+      );
+    } catch (_) {
+      isSaved = false;
+    }
+    return IconButton(
+      key: const Key('reader-bookmark-page-button'),
+      tooltip: isSaved ? '取消单图收藏' : '收藏本页',
+      icon: Icon(
+        isSaved ? Icons.bookmark_added_rounded : Icons.bookmark_add_outlined,
+        color: widget.foreground,
+      ),
+      onPressed: () => _toggle(context),
     );
   }
 }

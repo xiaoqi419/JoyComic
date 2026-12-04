@@ -34,6 +34,7 @@ class FavoriteLibraryItem {
     required this.coverUrl,
     required this.author,
     this.favoritedAt = 0,
+    this.folder = defaultFavoriteFolder,
     this.isLocal = false,
     this.isRemote = false,
   });
@@ -44,10 +45,14 @@ class FavoriteLibraryItem {
   final String coverUrl;
   final String author;
   final int favoritedAt;
+  final String folder;
   final bool isLocal;
   final bool isRemote;
 
   FavoriteLibraryItem merge(FavoriteLibraryItem newer) {
+    final resolvedFolder = newer.folder != defaultFavoriteFolder
+        ? newer.folder
+        : folder;
     return FavoriteLibraryItem(
       sourceKey: sourceKey,
       comicId: comicId,
@@ -55,6 +60,7 @@ class FavoriteLibraryItem {
       coverUrl: newer.coverUrl.isNotEmpty ? newer.coverUrl : coverUrl,
       author: newer.author.isNotEmpty ? newer.author : author,
       favoritedAt: math.max(favoritedAt, newer.favoritedAt),
+      folder: resolvedFolder,
       isLocal: isLocal || newer.isLocal,
       isRemote: isRemote || newer.isRemote,
     );
@@ -101,6 +107,8 @@ class _FavoritesPageState extends State<FavoritesPage> {
   late final FavoritesHelper _helper =
       widget.favoritesHelper ?? FavoritesHelper();
   String? _filterSource;
+  String? _filterFolder;
+  List<String> _folders = const <String>[defaultFavoriteFolder];
   List<FavoriteLibraryItem> _items = const [];
   Set<String> _failedSources = const {};
   final Set<(String, String)> _busyFavorites = <(String, String)>{};
@@ -154,6 +162,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
             coverUrl: record.cover,
             author: record.author,
             favoritedAt: record.favoritedAt,
+            folder: record.folder,
             isLocal: true,
           ),
         )
@@ -236,9 +245,11 @@ class _FavoritesPageState extends State<FavoritesPage> {
   Future<void> _loadFavorites() async {
     final generation = ++_loadGeneration;
     final local = _localItems();
+    final initialFolders = _helper.listFolders();
     if (mounted) {
       setState(() {
         _items = mergeFavoriteLibraryItems(local: local, remote: const []);
+        _folders = initialFolders;
         _loading = true;
       });
     }
@@ -274,6 +285,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 : item.coverUrl,
             author: item.author.isEmpty ? existing?.author ?? '' : item.author,
             favoritedAt: existing?.favoritedAt ?? now - index,
+            folder: existing?.folder ?? defaultFavoriteFolder,
           ),
         );
         if (!FavoriteNotifier.instance.isFavorited(
@@ -295,17 +307,149 @@ class _FavoritesPageState extends State<FavoritesPage> {
     }
 
     final refreshedLocal = _localItems();
+    final folders = _helper.listFolders();
     setState(() {
       _items = mergeFavoriteLibraryItems(local: refreshedLocal, remote: remote);
+      _folders = folders;
+      if (_filterFolder != null && !folders.contains(_filterFolder)) {
+        _filterFolder = null;
+      }
       _failedSources = failed;
       _loading = false;
     });
     Log.i('Favorites loaded', '${_items.length} merged items');
   }
 
-  List<FavoriteLibraryItem> get _visibleItems => _filterSource == null
-      ? _items
-      : _items.where((item) => item.sourceKey == _filterSource).toList();
+  List<FavoriteLibraryItem> get _visibleItems {
+    return _items.where((item) {
+      if (_filterSource != null && item.sourceKey != _filterSource) {
+        return false;
+      }
+      if (_filterFolder != null && item.folder != _filterFolder) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> _createFolderDialog() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('新建收藏分组'),
+        content: TextField(
+          key: const Key('favorites-create-folder-input'),
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '输入分组名称'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('创建'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || !mounted) return;
+    _helper.createFolder(name);
+    setState(() {
+      _folders = _helper.listFolders();
+      _filterFolder = name;
+    });
+  }
+
+  Future<void> _showMoveFolderSheet(FavoriteLibraryItem item) async {
+    final folders = _helper.listFolders();
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Text(
+                '移动「${item.title}」到分组',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.section(context).copyWith(fontSize: 15),
+              ),
+            ),
+            for (final folder in folders)
+              ListTile(
+                leading: Icon(
+                  folder == item.folder
+                      ? Icons.folder_rounded
+                      : Icons.folder_outlined,
+                ),
+                title: Text(folder),
+                trailing: folder == item.folder
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onTap: () => Navigator.pop(context, folder),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    if (_helper.get(item.sourceKey, item.comicId) == null) {
+      _helper.upsert(
+        FavoriteRecord(
+          source: item.sourceKey,
+          comic: item.comicId,
+          title: item.title,
+          cover: item.coverUrl,
+          author: item.author,
+          favoritedAt: item.favoritedAt > 0
+              ? item.favoritedAt
+              : DateTime.now().millisecondsSinceEpoch,
+          folder: selected,
+        ),
+      );
+    } else {
+      _helper.moveToFolder(item.sourceKey, item.comicId, selected);
+    }
+    final refreshed = _localItems();
+    setState(() {
+      _folders = _helper.listFolders();
+      _items = _items
+          .map((existing) {
+            if (existing.sourceKey == item.sourceKey &&
+                existing.comicId == item.comicId) {
+              final localMatch = refreshed
+                  .where(
+                    (l) =>
+                        l.sourceKey == item.sourceKey &&
+                        l.comicId == item.comicId,
+                  )
+                  .firstOrNull;
+              return localMatch != null
+                  ? existing.merge(localMatch)
+                  : FavoriteLibraryItem(
+                      sourceKey: existing.sourceKey,
+                      comicId: existing.comicId,
+                      title: existing.title,
+                      coverUrl: existing.coverUrl,
+                      author: existing.author,
+                      favoritedAt: existing.favoritedAt,
+                      folder: selected,
+                      isLocal: true,
+                      isRemote: existing.isRemote,
+                    );
+            }
+            return existing;
+          })
+          .toList();
+    });
+  }
 
   List<String> get _sourceKeys {
     final keys = <String>{
@@ -418,6 +562,12 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 current: _filterSource,
                 onChanged: (source) => setState(() => _filterSource = source),
               ),
+            _FolderFilterBar(
+              folders: _folders,
+              current: _filterFolder,
+              onChanged: (folder) => setState(() => _filterFolder = folder),
+              onCreateFolder: _createFolderDialog,
+            ),
             if (loggedOutSources.isNotEmpty)
               _LoginHint(
                 sourceNames: loggedOutSources
@@ -472,6 +622,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                       onRefresh: _loadFavorites,
                       onOpen: _openDetail,
                       onRemove: _removeFavorite,
+                      onMoveFolder: _showMoveFolderSheet,
                       busyItems: _busyFavorites,
                     ),
             ),
@@ -614,6 +765,68 @@ class _SourceFilterBar extends StatelessWidget {
   }
 }
 
+class _FolderFilterBar extends StatelessWidget {
+  const _FolderFilterBar({
+    required this.folders,
+    required this.current,
+    required this.onChanged,
+    required this.onCreateFolder,
+  });
+
+  final List<String> folders;
+  final String? current;
+  final ValueChanged<String?> onChanged;
+  final VoidCallback onCreateFolder;
+
+  @override
+  Widget build(BuildContext context) {
+    final pillRadius = AppRadius.pill(30);
+    return SizedBox(
+      height: 38,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 3,
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.xs),
+            child: ChoiceChip(
+              key: const ValueKey<String>('folder-chip-all'),
+              label: const Text('全部分组'),
+              selected: current == null,
+              visualDensity: VisualDensity.compact,
+              shape: RoundedRectangleBorder(borderRadius: pillRadius),
+              onSelected: (_) => onChanged(null),
+            ),
+          ),
+          for (final folder in folders)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: ChoiceChip(
+                key: ValueKey<String>('folder-chip-$folder'),
+                label: Text(folder),
+                selected: current == folder,
+                visualDensity: VisualDensity.compact,
+                shape: RoundedRectangleBorder(borderRadius: pillRadius),
+                onSelected: (_) => onChanged(folder),
+              ),
+            ),
+          ActionChip(
+            key: const Key('favorites-add-folder-button'),
+            avatar: const Icon(Icons.create_new_folder_outlined, size: 16),
+            label: const Text('新建分组'),
+            visualDensity: VisualDensity.compact,
+            shape: RoundedRectangleBorder(borderRadius: pillRadius),
+            onPressed: onCreateFolder,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LoginHint extends StatelessWidget {
   const _LoginHint({required this.sourceNames, required this.onLogin});
 
@@ -668,6 +881,7 @@ class _FavoritesGrid extends StatelessWidget {
     required this.onRefresh,
     required this.onOpen,
     required this.onRemove,
+    required this.onMoveFolder,
     required this.busyItems,
   });
 
@@ -675,6 +889,7 @@ class _FavoritesGrid extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final ValueChanged<FavoriteLibraryItem> onOpen;
   final ValueChanged<FavoriteLibraryItem> onRemove;
+  final ValueChanged<FavoriteLibraryItem> onMoveFolder;
   final Set<(String, String)> busyItems;
 
   @override
@@ -718,16 +933,19 @@ class _FavoritesGrid extends StatelessWidget {
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  ComicCard.poster(
-                    title: item.title,
-                    coverUrl: item.coverUrl,
-                    subtitle: item.author.isEmpty
-                        ? status
-                        : '${item.author} · $status',
-                    width: width,
-                    headers: headers,
-                    sourceKey: item.sourceKey,
-                    onTap: busy ? null : () => onOpen(item),
+                  GestureDetector(
+                    onLongPress: busy ? null : () => onMoveFolder(item),
+                    child: ComicCard.poster(
+                      title: item.title,
+                      coverUrl: item.coverUrl,
+                      subtitle: item.author.isEmpty
+                          ? status
+                          : '${item.author} · $status',
+                      width: width,
+                      headers: headers,
+                      sourceKey: item.sourceKey,
+                      onTap: busy ? null : () => onOpen(item),
+                    ),
                   ),
                   Positioned(
                     right: 4,

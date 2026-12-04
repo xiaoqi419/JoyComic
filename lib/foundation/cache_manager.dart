@@ -170,6 +170,70 @@ class CacheManager {
       status == DownloadStatus.paused ||
       status == DownloadStatus.failed;
 
+  /// Evicts oldest cache files inside safe cache directories when total size
+  /// exceeds [maxBytes] (0 disables enforcement), pruning down to 85% budget.
+  Future<int> enforceCacheLimit({required int maxBytes}) async {
+    if (maxBytes <= 0) return 0;
+
+    final entries = <({File file, int size, DateTime modified})>[];
+    final seen = <String>{};
+    var totalBytes = 0;
+
+    Future<void> collect(Directory dir) async {
+      final path = _normalize(dir.path);
+      if (!_isAllowedPath(path) || !_isInsideSafeDirectory(path)) return;
+      try {
+        if (await FileSystemEntity.type(path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+          return;
+        }
+        await for (final entity in Directory(path).list(followLinks: false)) {
+          final entityPath = _normalize(entity.path);
+          if (!_isAllowedPath(entityPath)) continue;
+          try {
+            final type = await FileSystemEntity.type(
+              entityPath,
+              followLinks: false,
+            );
+            if (type == FileSystemEntityType.file) {
+              if (!seen.add(entityPath)) continue;
+              final file = File(entityPath);
+              final stat = await file.stat();
+              if (stat.size > 0) {
+                entries.add((
+                  file: file,
+                  size: stat.size,
+                  modified: stat.modified,
+                ));
+                totalBytes += stat.size;
+              }
+            } else if (type == FileSystemEntityType.directory) {
+              await collect(Directory(entityPath));
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    for (final directory in _safeDirectories) {
+      await collect(directory);
+    }
+
+    if (totalBytes <= maxBytes) return 0;
+    entries.sort((a, b) => a.modified.compareTo(b.modified));
+    final targetBytes = (maxBytes * 0.85).round();
+    var freed = 0;
+
+    for (final entry in entries) {
+      if (totalBytes - freed <= targetBytes) break;
+      try {
+        await entry.file.delete();
+        freed += entry.size;
+      } catch (_) {}
+    }
+    return freed;
+  }
+
   Future<int> _directorySize(
     Directory directory,
     Set<String> seenFiles, {

@@ -16,14 +16,19 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../database/search_history_helper.dart';
+import '../../foundation/comic_link_resolver.dart';
 import '../../foundation/log.dart';
+import '../../foundation/tag_translator.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/empty_state.dart';
@@ -106,9 +111,49 @@ class _SearchPageState extends State<SearchPage> {
         (filter == 'all' && ComicSource.find('jm') != null);
   }
 
+  bool _canOpenDirectSource(String sourceKey, String activeFilter) {
+    if (activeFilter == sourceKey) return true;
+    return activeFilter == 'all' && ComicSource.find(sourceKey) != null;
+  }
+
+  Future<void> _openFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final raw = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (raw.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('剪贴板为空')),
+      );
+      return;
+    }
+    final resolved = resolveComicLinkOrId(
+      raw,
+      preferredSourceKey: _filterSource ?? widget.sourceKey,
+    );
+    if (resolved != null) {
+      context.push(
+        '/detail/${resolved.sourceKey}/${Uri.encodeComponent(resolved.comicId)}',
+      );
+      return;
+    }
+    _controller.text = raw;
+    await _doSearch(raw);
+  }
+
   Future<void> _doSearch(String kw) async {
     final normalized = kw.trim();
     if (normalized.isEmpty) return;
+    final activeFilter = _filterSource ?? widget.sourceKey;
+    final resolved = resolveComicLinkOrId(
+      normalized,
+      preferredSourceKey: activeFilter,
+    );
+    if (resolved != null && _canOpenDirectSource(resolved.sourceKey, activeFilter)) {
+      context.push(
+        '/detail/${resolved.sourceKey}/${Uri.encodeComponent(resolved.comicId)}',
+      );
+      return;
+    }
     final directId = directJmComicId(normalized);
     if (directId != null && _allowsDirectJm) {
       context.push('/detail/jm/$directId');
@@ -224,6 +269,12 @@ class _SearchPageState extends State<SearchPage> {
           },
         ),
         actions: [
+          IconButton(
+            key: const Key('search-clipboard-button'),
+            tooltip: '识别剪贴板编号/链接直达',
+            icon: const Icon(Icons.content_paste_go_rounded, size: 20),
+            onPressed: _openFromClipboard,
+          ),
           TextButton(
             onPressed: () => _doSearch(_controller.text),
             child: Text(
@@ -287,15 +338,58 @@ class _SearchPageState extends State<SearchPage> {
         ],
       );
     }
-    return _SearchHome(
-      onHistoryTap: (kw) {
-        _controller.text = kw;
-        _doSearch(kw);
-      },
-      onHotTap: (kw) {
-        _controller.text = kw;
-        _doSearch(kw);
-      },
+    final query = _controller.text.trim();
+    final suggestions = query.length >= 2
+        ? TagTranslator.instance.suggestTags(query, limit: 8)
+        : const <TagSuggestion>[];
+    return Column(
+      children: [
+        if (suggestions.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.xs,
+              AppSpacing.md,
+              AppSpacing.xs,
+            ),
+            color: context.semanticColors.surfaceMuted,
+            child: Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xxs,
+              children: [
+                for (final s in suggestions)
+                  ActionChip(
+                    key: ValueKey<String>('tag-suggest-${s.tag}'),
+                    label: Text(
+                      '${s.translated} · ${s.tag}',
+                      style: AppTypography.meta(context),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.pill(28),
+                    ),
+                    onPressed: () {
+                      _controller.text = s.tag;
+                      _doSearch(s.tag);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: _SearchHome(
+            onHistoryTap: (kw) {
+              _controller.text = kw;
+              _doSearch(kw);
+            },
+            onHotTap: (kw) {
+              _controller.text = kw;
+              _doSearch(kw);
+            },
+          ),
+        ),
+      ],
     );
   }
 

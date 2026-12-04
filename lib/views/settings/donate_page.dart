@@ -1,9 +1,7 @@
 /// 打赏作者页面（请作者喝杯咖啡）。
 library;
 
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
@@ -11,10 +9,8 @@ import '../../theme/app_spacing.dart';
 import '../../theme/app_theme_context.dart';
 import '../../theme/app_typography.dart';
 
-const String wechatDonateQrUrl =
-    'https://ywbmimg.yqzynkj.cn/c8c85c2cc401e2ac434039ffa9985278.jpg';
-const String alipayDonateQrUrl =
-    'https://ywbmimg.yqzynkj.cn/8b838e5475d4b93dff99c5c817cc970d.jpg';
+const String wechatDonateQrAsset = 'assets/donate/wechat_qr.jpg';
+const String alipayDonateQrAsset = 'assets/donate/alipay_qr.jpg';
 
 class DonatePage extends StatefulWidget {
   const DonatePage({super.key});
@@ -25,19 +21,11 @@ class DonatePage extends StatefulWidget {
 
 class _DonatePageState extends State<DonatePage> {
   int _channelIndex = 0;
-  int _reloadTick = 0;
 
   bool get _isWechat => _channelIndex == 0;
-  String get _activeUrl => _isWechat ? wechatDonateQrUrl : alipayDonateQrUrl;
+  String get _activeAsset =>
+      _isWechat ? wechatDonateQrAsset : alipayDonateQrAsset;
   String get _activeLabel => _isWechat ? '微信赞赏码' : '支付宝收款码';
-
-  Future<void> _copyLink() async {
-    await Clipboard.setData(ClipboardData(text: _activeUrl));
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('已复制$_activeLabel链接')));
-  }
 
   void _openZoomDialog() {
     showDialog<void>(
@@ -70,10 +58,8 @@ class _DonatePageState extends State<DonatePage> {
                   minScale: 1,
                   maxScale: 4,
                   child: _DonateQrImage(
-                    url: _activeUrl,
-                    reloadTick: _reloadTick,
+                    assetPath: _activeAsset,
                     size: 300,
-                    onRetry: () => setState(() => _reloadTick++),
                   ),
                 ),
               ),
@@ -187,10 +173,8 @@ class _DonatePageState extends State<DonatePage> {
                     child: ClipRRect(
                       borderRadius: AppRadius.brMd,
                       child: _DonateQrImage(
-                        url: _activeUrl,
-                        reloadTick: _reloadTick,
+                        assetPath: _activeAsset,
                         size: 240,
-                        onRetry: () => setState(() => _reloadTick++),
                       ),
                     ),
                   ),
@@ -204,22 +188,10 @@ class _DonatePageState extends State<DonatePage> {
                   ).copyWith(color: context.secondaryTextColor),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    FilledButton.tonalIcon(
-                      onPressed: _openZoomDialog,
-                      icon: const Icon(Icons.zoom_in_rounded, size: 18),
-                      label: const Text('放大查看'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _copyLink,
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('复制图片链接'),
-                    ),
-                  ],
+                FilledButton.tonalIcon(
+                  onPressed: _openZoomDialog,
+                  icon: const Icon(Icons.zoom_in_rounded, size: 18),
+                  label: const Text('放大查看'),
                 ),
               ],
             ),
@@ -232,36 +204,22 @@ class _DonatePageState extends State<DonatePage> {
 
 class _DonateQrImage extends StatelessWidget {
   const _DonateQrImage({
-    required this.url,
-    required this.reloadTick,
+    required this.assetPath,
     required this.size,
-    required this.onRetry,
   });
 
-  final String url;
-  final int reloadTick;
+  final String assetPath;
   final double size;
-  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: size,
       height: size,
-      child: CachedNetworkImage(
-        key: ValueKey<String>('$url-$reloadTick'),
-        imageUrl: url,
+      child: Image.asset(
+        assetPath,
+        key: ValueKey<String>(assetPath),
         fit: BoxFit.contain,
-        placeholder: (_, __) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(strokeWidth: 2),
-              const SizedBox(height: AppSpacing.sm),
-              Text('正在加载收款码…', style: AppTypography.meta(context)),
-            ],
-          ),
-        ),
         errorBuilder: (_, __, ___) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -272,9 +230,7 @@ class _DonateQrImage extends StatelessWidget {
                 color: context.secondaryTextColor,
               ),
               const SizedBox(height: AppSpacing.xs),
-              Text('收款码加载失败', style: AppTypography.meta(context)),
-              const SizedBox(height: AppSpacing.xs),
-              TextButton(onPressed: onRetry, child: const Text('重试')),
+              Text('收款码资源加载失败', style: AppTypography.meta(context)),
             ],
           ),
         ),

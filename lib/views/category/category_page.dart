@@ -21,8 +21,6 @@ import '../../theme/app_typography.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/empty_state.dart';
 
-const _categorySourceKeys = {'jm', 'picacg'};
-
 String buildCategoryContentLocation({
   required String sourceKey,
   required SourceCategory category,
@@ -57,13 +55,15 @@ class _CategoryPageState extends State<CategoryPage>
   @override
   void initState() {
     super.initState();
-    _sources = ComicSource.sources
-        .where(
-          (source) =>
-              _categorySourceKeys.contains(source.key) &&
-              source.loadSourceCategories != null,
-        )
+    final capable = ComicSource.sources
+        .where((source) => source.loadSourceCategories != null)
         .toList(growable: false);
+    _sources = <ComicSource>[
+      for (final source in capable)
+        if (source.key == 'jm') source,
+      for (final source in capable)
+        if (source.key != 'jm') source,
+    ];
     if (_sources.isNotEmpty) {
       _tabController = TabController(length: _sources.length, vsync: this)
         ..addListener(_handleTabChange);
@@ -164,6 +164,55 @@ class _SegmentedSourceControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (sources.length > 3) {
+      final pillRadius = AppRadius.pill(36);
+      return SizedBox(
+        height: 40,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: sources.length,
+          separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.xs),
+          itemBuilder: (context, i) {
+            final selected = i == selectedIndex;
+            return InkWell(
+              key: ValueKey('category-source-tab-${sources[i].key}'),
+              onTap: () => onSelected(i),
+              borderRadius: pillRadius,
+              child: AnimatedContainer(
+                duration: AppMotion.quick,
+                curve: AppMotion.easeOut,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? context.colorScheme.primary
+                      : context.semanticColors.surfaceMuted,
+                  borderRadius: pillRadius,
+                  border: Border.all(
+                    color: selected
+                        ? context.colorScheme.primary
+                        : context.hairlineBorderColor,
+                  ),
+                ),
+                child: Text(
+                  sources[i].name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? context.colorScheme.onPrimary
+                        : context.secondaryTextColor,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
     final outerRadius = AppRadius.pill(42);
     final innerRadius = AppRadius.pill(34);
     return Container(
