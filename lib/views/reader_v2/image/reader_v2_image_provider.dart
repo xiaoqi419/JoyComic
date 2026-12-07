@@ -7,7 +7,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../../../comic_source/domain_discovery.dart';
 import '../../../foundation/disk_image_cache.dart';
+import '../../../network/doh_resolver.dart';
+import '../../../network/domain_health.dart';
 import '../../../network/jm/jm_image.dart';
 import '../../../network/jm/jm_image_health.dart';
 import '../core/reader_v2_scheduler.dart';
@@ -88,7 +91,11 @@ final class ReaderV2PageLoader {
     final jmRequest = isJmImageUrl(page.url);
     final candidates = jmRequest
         ? jmImageHealth.orderUrls(rawCandidates)
-        : rawCandidates;
+        : (rawCandidates.length > 1
+              ? SourceDomainRegistry.instance
+                    .imageHealth('shared-media')
+                    .orderUrls(rawCandidates)
+              : rawCandidates);
     Object? lastError;
     StackTrace? lastStack;
     for (final candidate in candidates) {
@@ -108,9 +115,15 @@ final class ReaderV2PageLoader {
         }
         final candidateUri = Uri.tryParse(candidate);
         final host = candidateUri?.host;
-        if (jmRequest && host != null && host.isNotEmpty) {
-          jmImageHealth.recordSuccess(host);
-          jmBaseUrl = '${candidateUri!.scheme}://$host';
+        if (host != null && host.isNotEmpty) {
+          if (jmRequest) {
+            jmImageHealth.recordSuccess(host);
+            jmBaseUrl = '${candidateUri!.scheme}://$host';
+          } else if (page.fallbackUrls.isNotEmpty) {
+            SourceDomainRegistry.instance
+                .imageHealth('shared-media')
+                .recordSuccess(host);
+          }
         }
         session.record('bytes', page: page.index, detail: '${bytes.length}');
         _store(page.cacheKey, bytes);
@@ -121,8 +134,20 @@ final class ReaderV2PageLoader {
         lastError = error;
         lastStack = stackTrace;
         final host = Uri.tryParse(candidate)?.host;
-        if (jmRequest && host != null && host.isNotEmpty) {
-          jmImageHealth.recordFailure(host, _imageFailure(error));
+        if (host != null && host.isNotEmpty) {
+          if (jmRequest) {
+            jmImageHealth.recordFailure(host, _imageFailure(error));
+          } else if (page.fallbackUrls.isNotEmpty) {
+            final imgFail = _imageFailure(error);
+            SourceDomainRegistry.instance
+                .imageHealth('shared-media')
+                .recordFailure(
+                  host,
+                  imgFail == ImageFailure.timeout
+                      ? EndpointFailureClass.timeout
+                      : EndpointFailureClass.network,
+                );
+          }
         }
         session.record('candidate-error', page: page.index, detail: '$error');
       }
@@ -153,14 +178,18 @@ final class ReaderV2PageLoader {
     }
   }
 
-  static final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 4),
-      receiveTimeout: const Duration(seconds: 20),
-      responseType: ResponseType.bytes,
-      validateStatus: (status) => status != null && status < 500,
-    ),
-  );
+  static final Dio _dio = () {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 20),
+        responseType: ResponseType.bytes,
+        validateStatus: (status) => status != null && status < 500,
+      ),
+    );
+    attachResilientDns(dio);
+    return dio;
+  }();
 
   static Future<Uint8List> _fetchCandidate(
     String url,

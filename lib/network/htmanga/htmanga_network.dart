@@ -7,6 +7,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
+import '../doh_resolver.dart';
 import '../res.dart';
 import 'htmanga_models.dart';
 import 'htmanga_parsing.dart';
@@ -38,6 +39,7 @@ class HtmangaNetwork {
     if (_cookieJar != null) {
       _dio.interceptors.add(CookieManager(_cookieJar));
     }
+    attachResilientDns(_dio);
   }
 
   static final HtmangaNetwork instance = HtmangaNetwork();

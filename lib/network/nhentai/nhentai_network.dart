@@ -3,6 +3,7 @@ library;
 
 import 'package:dio/dio.dart';
 
+import '../doh_resolver.dart';
 import '../res.dart';
 import 'nhentai_models.dart';
 import 'nhentai_parsing.dart';
@@ -32,7 +33,9 @@ class NhentaiNetwork {
               sendTimeout: const Duration(seconds: 15),
               headers: const <String, String>{'User-Agent': _nhentaiUserAgent},
             ),
-          );
+          ) {
+    attachResilientDns(_dio);
+  }
 
   static final NhentaiNetwork instance = NhentaiNetwork();
 

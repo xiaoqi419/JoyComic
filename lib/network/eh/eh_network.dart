@@ -3,6 +3,7 @@ library;
 
 import 'package:dio/dio.dart';
 
+import '../doh_resolver.dart';
 import '../res.dart';
 import 'eh_models.dart';
 import 'eh_parsing.dart';
@@ -31,7 +32,9 @@ class EhNetwork {
               sendTimeout: const Duration(seconds: 15),
               headers: const <String, String>{'User-Agent': _ehUserAgent},
             ),
-          );
+          ) {
+    attachResilientDns(_dio);
+  }
 
   static final EhNetwork instance = EhNetwork();
 

@@ -9,6 +9,7 @@ import '../../comic_source/comic_source.dart';
 import '../../foundation/source_credential_store.dart';
 import '../../network/base_comic.dart';
 import '../../network/json_value.dart';
+import '../domain_discovery.dart';
 import '../../network/picacg/picacg_network.dart';
 import '../../network/picacg/picacg_media.dart';
 import '../../network/res.dart';
@@ -316,17 +317,21 @@ ComicSource buildPicacgSource({
       if (res.error) return Res(null, errorMessage: res.errorMessage);
       return Res(res.data);
     },
-    // 哔咔媒体：go2778 优先 + picacomic fallback；浏览器 UA。
+    // 哔咔媒体：当前首选域优先 + 其余 6 条分流/官方域名健康排序 fallback；浏览器 UA。
     // 不注入 API 签名头或 Connection；cacheKey 按 path 去 host。
     getImageLoadingConfig: (imageKey, comicId, epId) {
       final primary = normalizePicacgMediaUrl(imageKey);
-      final fallback = picacgOriginalMediaUrl(primary);
+      final fallbacks = picacgMediaFallbackUrls(
+        imageKey,
+        excludeUrl: primary,
+        health: SourceDomainRegistry.instance.imageHealth('picacg'),
+      );
       final cacheKey = _picacgImageCacheKey(imageKey);
       return <String, dynamic>{
         'url': primary,
         'cacheKey': cacheKey,
         'headers': picacgImageHeaders(),
-        if (fallback != primary) 'fallbackUrls': <String>[fallback],
+        if (fallbacks.isNotEmpty) 'fallbackUrls': fallbacks,
       };
     },
     getThumbnailLoadingConfig: null,

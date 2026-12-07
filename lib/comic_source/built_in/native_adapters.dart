@@ -1,16 +1,18 @@
 /// Built-in native source adapters for complex crypto and image-descrambling sources.
 library;
 
+import '../domain_discovery.dart';
 import '../../network/eh/eh_network.dart';
 import '../../network/hitomi/hitomi_network.dart';
 import '../../network/htmanga/htmanga_network.dart';
 import '../../network/jm/jm_headers.dart';
 import '../../network/jm/jm_image.dart';
 import '../../network/jm/jm_network.dart'
-    show jmBuiltInDomains, jmBuiltInImgUrls;
+    show JmNetwork, jmBuiltInDomains, jmBuiltInImgUrls;
 import '../../network/nhentai/nhentai_network.dart';
 import '../../network/picacg/picacg_media.dart';
-import '../../network/picacg/picacg_network.dart' show picacgApiHosts;
+import '../../network/picacg/picacg_network.dart'
+    show PicacgNetwork, picacgApiHosts, picacgRouteLabels;
 import '../comic_source.dart';
 import '../source_adapter.dart';
 import '../source_speed_test.dart';
@@ -43,27 +45,27 @@ class PicacgSourceAdapter extends ComicSourceAdapter {
       );
 
   @override
+  Future<void> discoverEndpoints() async {
+    await PicacgNetwork().resolveSmartDns();
+  }
+
+  @override
   List<SourceEndpointCandidate> get endpointCandidates =>
       <SourceEndpointCandidate>[
         for (final entry in picacgApiHosts.entries)
           SourceEndpointCandidate(
             url: entry.value,
-            label: '${entry.key} 接口',
+            label: picacgRouteLabels[entry.key] ?? '${entry.key} 接口',
             kind: EndpointKind.api,
             probePath: '/init',
           ),
-        SourceEndpointCandidate(
-          url: 'https://storage1.go2778.com',
-          label: 'go2778 图床',
-          kind: EndpointKind.image,
-          headers: picacgImageHeaders(),
-        ),
-        SourceEndpointCandidate(
-          url: 'https://storage1.picacomic.com',
-          label: 'picacomic 图床',
-          kind: EndpointKind.image,
-          headers: picacgImageHeaders(),
-        ),
+        for (final entry in picacgRouteFamilies.entries)
+          SourceEndpointCandidate(
+            url: 'https://storage1.${entry.value}',
+            label: '${entry.key} 图床',
+            kind: EndpointKind.image,
+            headers: picacgImageHeaders(),
+          ),
       ];
 
   @override
@@ -80,9 +82,7 @@ class PicacgSourceAdapter extends ComicSourceAdapter {
     }
     final cleanImage = (imageUrl ?? '').trim();
     if (cleanImage.isNotEmpty) {
-      final preferredMedia = cleanImage.contains('picacomic')
-          ? 'picacomic'
-          : 'go2778';
+      final preferredMedia = resolvePicacgRouteKey(cleanImage);
       picacgPreferredMediaDomain = preferredMedia;
       source.data['preferredMediaDomain'] = preferredMedia;
       changed = true;
@@ -118,23 +118,34 @@ class JmSourceAdapter extends ComicSourceAdapter {
       );
 
   @override
-  List<SourceEndpointCandidate> get endpointCandidates =>
-      <SourceEndpointCandidate>[
-        for (final domain in jmBuiltInDomains)
-          SourceEndpointCandidate(
-            url: 'https://$domain',
-            label: domain,
-            kind: EndpointKind.api,
-            probePath: '/setting',
-          ),
-        for (final imgUrl in jmBuiltInImgUrls)
-          SourceEndpointCandidate(
-            url: imgUrl,
-            label: Uri.tryParse(imgUrl)?.host ?? imgUrl,
-            kind: EndpointKind.image,
-            headers: imageHeaders(),
-          ),
-      ];
+  Future<void> discoverEndpoints() async {
+    await JmNetwork().discoverBootstrapDomains();
+  }
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates {
+    final mergedApiUrls = SourceDomainRegistry.instance.mergeApiCandidates(
+      'jm',
+      <String>[for (final domain in jmBuiltInDomains) 'https://$domain'],
+      orderByHealth: false,
+    );
+    return <SourceEndpointCandidate>[
+      for (final apiUrl in mergedApiUrls)
+        SourceEndpointCandidate(
+          url: apiUrl,
+          label: Uri.tryParse(apiUrl)?.host ?? apiUrl,
+          kind: EndpointKind.api,
+          probePath: '/setting',
+        ),
+      for (final imgUrl in jmBuiltInImgUrls)
+        SourceEndpointCandidate(
+          url: imgUrl,
+          label: Uri.tryParse(imgUrl)?.host ?? imgUrl,
+          kind: EndpointKind.image,
+          headers: imageHeaders(),
+        ),
+    ];
+  }
 
   @override
   void applyFastestEndpoints(

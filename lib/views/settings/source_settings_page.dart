@@ -4,7 +4,15 @@ library;
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
+import '../../comic_source/built_in/native_adapters.dart' show PicacgSourceAdapter;
+import '../../comic_source/comic_source.dart';
+import '../../comic_source/domain_discovery.dart';
+import '../../comic_source/source_adapter.dart';
+import '../../comic_source/source_registry.dart';
+import '../../comic_source/source_speed_test.dart';
+import '../../network/doh_resolver.dart';
 import '../../network/jm/jm_network.dart';
+import '../../network/picacg/picacg_media.dart';
 import '../../network/picacg/picacg_network.dart';
 import '../../network/source_state.dart';
 import '../../theme/app_radius.dart';
@@ -51,6 +59,17 @@ class _SourceSettingsPageState extends State<SourceSettingsPage> {
   JmState? get _jmState => widget.jmState ?? JmNetwork().state;
   PicacgState? get _picacgState => widget.picacgState ?? PicacgNetwork().state;
 
+  List<String> _picaRoutes() => <String>[
+    ...picacgApiHosts.keys,
+  ];
+
+  String _picaRouteTitle(String key) => picacgRouteLabels[key] ?? key;
+
+  String _picaRouteHost(String key) {
+    final url = picacgApiHosts[key] ?? '';
+    return Uri.tryParse(url)?.host ?? url;
+  }
+
   List<String> get _domains {
     final domains = <String>[];
     void add(String value) {
@@ -59,11 +78,23 @@ class _SourceSettingsPageState extends State<SourceSettingsPage> {
     }
 
     add(_preferredDomain ?? '');
+    for (final url in SourceDomainRegistry.instance.mergeApiCandidates(
+      'jm',
+      const <String>[],
+      orderByHealth: false,
+    )) {
+      add(url);
+    }
     for (final domain in jmBuiltInDomains) {
       add(domain);
     }
     return domains;
   }
+
+  BlockCheckResult? _diagnosticResult;
+  SourceSpeedTestReport? _genericReport;
+  String? _selectedGenericApiUrl;
+  String? _selectedGenericImageUrl;
 
   @override
   void initState() {
@@ -79,22 +110,32 @@ class _SourceSettingsPageState extends State<SourceSettingsPage> {
           const JmShunt(key: jmExpressShuntKey, title: '快速通道'),
         ...configured,
       ];
+    } else if (widget.sourceKey == 'picacg') {
+      final currentUrl = _picacgState?.apiBaseUrl ?? defaultPicacgApiUrl;
+      _picaDomain = resolvePicacgRouteKey(currentUrl);
+      _genericReport = SourceSpeedTester.instance.latestReports['picacg'];
     } else {
-      _picaDomain = _picacgState?.apiBaseUrl.contains('picacomic') == true
-          ? 'picacomic'
-          : 'go2778';
+      _genericReport =
+          SourceSpeedTester.instance.latestReports[widget.sourceKey];
+      final live = ComicSource.find(widget.sourceKey);
+      _selectedGenericApiUrl = live?.data['apiBaseUrl'] as String?;
+      _selectedGenericImageUrl = live?.data['imageBaseUrl'] as String?;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isJm = widget.sourceKey == 'jm';
+    final isPicacg = widget.sourceKey == 'picacg';
+    final adapter = SourceRegistry.findAdapter(widget.sourceKey);
+    final title = isJm
+        ? '禁漫图床测速'
+        : isPicacg
+        ? '哔咔接入域名'
+        : '${adapter?.descriptor.name ?? widget.sourceKey} 线路测速';
     return Scaffold(
       backgroundColor: context.pageBackground,
-      appBar: AppBar(
-        title: Text(isJm ? '禁漫图床测速' : '哔咔接入域名'),
-        backgroundColor: context.pageBackground,
-      ),
+      appBar: AppBar(title: Text(title), backgroundColor: context.pageBackground),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           AppSpacing.md,
@@ -102,7 +143,11 @@ class _SourceSettingsPageState extends State<SourceSettingsPage> {
           AppSpacing.md,
           bottomContentInset(context),
         ),
-        children: isJm ? _buildJmSettings(context) : _buildPicacgSettings(),
+        children: isJm
+            ? _buildJmSettings(context)
+            : isPicacg
+            ? _buildPicacgSettings(context)
+            : _buildGenericAdapterSettings(context, adapter),
       ),
     );
   }
@@ -160,27 +205,135 @@ class _SourceSettingsPageState extends State<SourceSettingsPage> {
       ),
   ];
 
-  List<Widget> _buildPicacgSettings() => <Widget>[
-    const _SectionLabel(label: 'API 接入域名'),
-    _RadioTile(
-      title: 'go2778 中转（默认）',
-      subtitle: 'picaapi.go2778.com',
-      selected: _picaDomain == 'go2778',
-      selectedKey: _picaDomain == 'go2778'
-          ? const Key('pica-domain-selected-go2778')
-          : null,
-      onTap: () => _setPicaDomain('go2778'),
-    ),
-    _RadioTile(
-      title: 'picacomic 直连',
-      subtitle: 'picaapi.picacomic.com',
-      selected: _picaDomain == 'picacomic',
-      selectedKey: _picaDomain == 'picacomic'
-          ? const Key('pica-domain-selected-picacomic')
-          : null,
-      onTap: () => _setPicaDomain('picacomic'),
-    ),
-  ];
+  List<Widget> _buildPicacgSettings(BuildContext context) {
+    final routes = _picaRoutes();
+    final apiLatencyByUrl = <String, int>{
+      if (_genericReport != null)
+        for (final r in _genericReport!.apiResults)
+          r.candidate.url: r.reachable ? (r.latencyMs ?? 0) : -1,
+    };
+    return <Widget>[
+      _SectionLabel(label: 'API 接入线路（${routes.length} 条）'),
+      for (final routeKey in routes)
+        _ChoiceTile(
+          key: ValueKey('pica-domain-$routeKey'),
+          title: _picaRouteTitle(routeKey),
+          subtitle: _picaRouteHost(routeKey),
+          latency: apiLatencyByUrl[picacgApiHosts[routeKey]],
+          selected: _picaDomain == routeKey,
+          selectedKey: _picaDomain == routeKey
+              ? Key('pica-domain-selected-$routeKey')
+              : null,
+          busy: false,
+          onTap: _testing ? null : () => _setPicaDomain(routeKey),
+        ),
+      if (_diagnosticResult != null) ...[
+        const SizedBox(height: AppSpacing.xs),
+        _DiagnosticBanner(result: _diagnosticResult!),
+      ],
+      const SizedBox(height: AppSpacing.lg),
+      FilledButton.icon(
+        key: const Key('pica-speed-test-button'),
+        onPressed: _testing ? null : _testPicacgAll,
+        icon: _testing
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: context.colorScheme.onPrimary,
+                ),
+              )
+            : const Icon(Icons.speed_rounded, size: 18),
+        label: Text(_testing ? '测速与诊断中…' : '测速并优选最快线路'),
+        style: FilledButton.styleFrom(
+          backgroundColor: context.colorScheme.primary,
+          minimumSize: const Size.fromHeight(48),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildGenericAdapterSettings(
+    BuildContext context,
+    ComicSourceAdapter? adapter,
+  ) {
+    if (adapter == null || adapter.endpointCandidates.isEmpty) {
+      return const <Widget>[
+        _SectionLabel(label: '该漫画源暂未配置多线路候选'),
+      ];
+    }
+    final report = _genericReport;
+    final candidates = adapter.endpointCandidates;
+    final apiCandidates = candidates
+        .where((c) => c.kind == EndpointKind.api)
+        .toList();
+    final imageCandidates = candidates
+        .where((c) => c.kind == EndpointKind.image)
+        .toList();
+    final latencyByUrl = <String, int>{
+      if (report != null) ...{
+        for (final r in report.apiResults)
+          r.candidate.url: r.reachable ? (r.latencyMs ?? 0) : -1,
+        for (final r in report.imageResults)
+          r.candidate.url: r.reachable ? (r.latencyMs ?? 0) : -1,
+      },
+    };
+    return <Widget>[
+      if (apiCandidates.isNotEmpty) ...[
+        _SectionLabel(label: 'API 线路（${apiCandidates.length} 条）'),
+        for (final candidate in apiCandidates)
+          _ChoiceTile(
+            title: candidate.label,
+            subtitle: _cleanDomain(candidate.url),
+            latency: latencyByUrl[candidate.url],
+            selected: _selectedGenericApiUrl == candidate.url,
+            busy: false,
+            onTap: _testing
+                ? null
+                : () => _selectGenericCandidate(adapter, candidate),
+          ),
+      ],
+      if (imageCandidates.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.sm),
+        _SectionLabel(label: '图床线路（${imageCandidates.length} 条）'),
+        for (final candidate in imageCandidates)
+          _ChoiceTile(
+            title: candidate.label,
+            subtitle: _cleanDomain(candidate.url),
+            latency: latencyByUrl[candidate.url],
+            selected: _selectedGenericImageUrl == candidate.url,
+            busy: false,
+            onTap: _testing
+                ? null
+                : () => _selectGenericCandidate(adapter, candidate),
+          ),
+      ],
+      if (_diagnosticResult != null) ...[
+        const SizedBox(height: AppSpacing.xs),
+        _DiagnosticBanner(result: _diagnosticResult!),
+      ],
+      const SizedBox(height: AppSpacing.lg),
+      FilledButton.icon(
+        onPressed: _testing ? null : () => _testGenericAdapter(adapter),
+        icon: _testing
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: context.colorScheme.onPrimary,
+                ),
+              )
+            : const Icon(Icons.speed_rounded, size: 18),
+        label: Text(_testing ? '测速与诊断中…' : '测速并优选最快线路'),
+        style: FilledButton.styleFrom(
+          backgroundColor: context.colorScheme.primary,
+          minimumSize: const Size.fromHeight(48),
+        ),
+      ),
+    ];
+  }
 
   String _shuntSubtitle(JmShunt shunt) {
     final host = _shuntSpeeds[shunt.key]?.imgHost ?? '';
@@ -253,14 +406,148 @@ class _SourceSettingsPageState extends State<SourceSettingsPage> {
     setState(() => _preferredDomain = domain);
   }
 
-  void _setPicaDomain(String domain) {
+  void _setPicaDomain(String domainKey) {
     final state = _picacgState;
     if (state == null) return;
-    final url = domain == 'picacomic'
-        ? 'https://picaapi.picacomic.com'
-        : 'https://picaapi.go2778.com';
+    final url = picacgApiHosts[domainKey] ?? defaultPicacgApiUrl;
     state.setApiBaseUrl(url);
-    setState(() => _picaDomain = domain);
+    picacgPreferredMediaDomain = resolvePicacgRouteKey(domainKey);
+    setState(() => _picaDomain = domainKey);
+  }
+
+  Future<void> _testPicacgAll() async {
+    setState(() => _testing = true);
+    try {
+      final adapter =
+          SourceRegistry.findAdapter('picacg') ?? const PicacgSourceAdapter();
+      final report = await SourceSpeedTester.instance.testSource(
+        adapter,
+        liveSource: ComicSource.find('picacg'),
+        applyFastest: true,
+      );
+      final targetUrl =
+          report.fastestApi?.candidate.url ??
+          picacgApiHosts[_picaDomain] ??
+          defaultPicacgApiUrl;
+      final diag = await SourceSpeedTester.instance.diagnoseNetwork(targetUrl);
+      if (!mounted) return;
+      final fastestApi = report.fastestApi?.candidate.url;
+      if (fastestApi != null) {
+        final key = resolvePicacgRouteKey(fastestApi);
+        _picacgState?.setApiBaseUrl(fastestApi);
+        _picaDomain = key;
+      }
+      final fastestImage = report.fastestImage?.candidate.url;
+      if (fastestImage != null) {
+        picacgPreferredMediaDomain = resolvePicacgRouteKey(fastestImage);
+      }
+      setState(() {
+        _genericReport = report;
+        _diagnosticResult = diag;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('测速失败：$error')));
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  void _selectGenericCandidate(
+    ComicSourceAdapter adapter,
+    SourceEndpointCandidate candidate,
+  ) {
+    final live = ComicSource.find(adapter.descriptor.key);
+    if (live != null) {
+      adapter.applyFastestEndpoints(
+        live,
+        apiUrl: candidate.kind == EndpointKind.api ? candidate.url : null,
+        imageUrl: candidate.kind == EndpointKind.image ? candidate.url : null,
+      );
+    }
+    setState(() {
+      if (candidate.kind == EndpointKind.api) {
+        _selectedGenericApiUrl = candidate.url;
+      } else {
+        _selectedGenericImageUrl = candidate.url;
+      }
+    });
+  }
+
+  Future<void> _testGenericAdapter(ComicSourceAdapter adapter) async {
+    setState(() => _testing = true);
+    try {
+      final report = await SourceSpeedTester.instance.testSource(
+        adapter,
+        liveSource: ComicSource.find(adapter.descriptor.key),
+        applyFastest: true,
+      );
+      final targetUrl =
+          report.fastestApi?.candidate.url ??
+          adapter.endpointCandidates.first.url;
+      final diag = await SourceSpeedTester.instance.diagnoseNetwork(targetUrl);
+      if (!mounted) return;
+      setState(() {
+        _genericReport = report;
+        _diagnosticResult = diag;
+        _selectedGenericApiUrl =
+            report.fastestApi?.candidate.url ?? _selectedGenericApiUrl;
+        _selectedGenericImageUrl =
+            report.fastestImage?.candidate.url ?? _selectedGenericImageUrl;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('测速失败：$error')));
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+}
+
+class _DiagnosticBanner extends StatelessWidget {
+  const _DiagnosticBanner({required this.result});
+
+  final BlockCheckResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color tone, String text) = switch (result.status) {
+      BlockCheckStatus.reachable => (
+        context.successColor,
+        '网络诊断：当前线路可达（目标 ${result.targetLatencyMs ?? 0}ms）',
+      ),
+      BlockCheckStatus.domainBlocked => (
+        context.warningColor,
+        '网络诊断：对照节点可达，目标域名疑似被阻断，已自动启用 DoH / 分流切源',
+      ),
+      BlockCheckStatus.networkDown => (
+        context.colorScheme.error,
+        '网络诊断：对照节点亦不可达，请先检查本地网络或代理连接',
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: context.surfaceColor,
+        borderRadius: AppRadius.brMd,
+        border: Border.all(color: tone),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: tone,
+        ),
+      ),
+    );
   }
 }
 
@@ -385,32 +672,5 @@ class _ChoiceTile extends StatelessWidget {
         ],
       ),
     ),
-  );
-}
-
-class _RadioTile extends StatelessWidget {
-  const _RadioTile({
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-    this.selectedKey,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-  final Key? selectedKey;
-
-  @override
-  Widget build(BuildContext context) => _ChoiceTile(
-    title: title,
-    subtitle: subtitle,
-    latency: null,
-    selected: selected,
-    selectedKey: selectedKey,
-    busy: false,
-    onTap: onTap,
   );
 }

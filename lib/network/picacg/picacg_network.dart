@@ -11,8 +11,11 @@ import 'dart:convert' as convert;
 import 'package:dio/dio.dart';
 
 import '../../comic_source/detail_models.dart';
+import '../../comic_source/domain_discovery.dart';
 import '../../foundation/log.dart';
 import '../base_comic.dart';
+import '../doh_resolver.dart';
+import '../domain_health.dart';
 import '../json_value.dart';
 import '../res.dart';
 import '../source_state.dart';
@@ -23,13 +26,29 @@ import 'picacg_parsing.dart';
 
 export 'picacg_models.dart';
 
-/// 哔咔 API 接入域名候选：`go2778` 中转（默认）+ `picacomic` 直连（备用）。
+/// 哔咔 API 全量接入域名候选（1 官方 + 6 分流线路，对齐 RouteTarget.java）。
 ///
-/// 两者走同一套 HMAC 签名（同一服务两个接入点），由 [PicacgState.apiBaseUrl]
-/// 持久化当前选中域名，运行期可在 UI 切换。
+/// 所有线路走同一套 HMAC 签名，支持请求失败自动轮询切换及测速优选，
+/// 当前首选由 [PicacgState.apiBaseUrl] 持久化。
 const picacgApiHosts = <String, String>{
   'go2778': 'https://picaapi.go2778.com',
   'picacomic': 'https://picaapi.picacomic.com',
+  'part26_art': 'https://picaapi.part26.art',
+  'part26_click': 'https://picaapi.part26.click',
+  'part26_help': 'https://picaapi.part26.help',
+  'part26_sbs': 'https://picaapi.part26.sbs',
+  'part26_top': 'https://picaapi.part26.top',
+};
+
+/// 各哔咔线路的 UI 展示标题（保留既有 `go2778` 与 `picacomic` 文案）。
+const picacgRouteLabels = <String, String>{
+  'go2778': 'go2778 中转（默认）',
+  'picacomic': 'picacomic 直连',
+  'part26_art': 'part26.art 分流 2',
+  'part26_click': 'part26.click 分流 3',
+  'part26_help': 'part26.help 分流 4',
+  'part26_sbs': 'part26.sbs 分流 5',
+  'part26_top': 'part26.top 分流 6',
 };
 
 /// 默认接入域名（go2778 中转）。未登录前或 state 未注入时使用。
@@ -246,9 +265,17 @@ class PicacgNetwork {
     PicacgDioFactory? dioFactory,
     PicacgGetRequest? getRequest,
     PicacgPostRequest? postRequest,
+    HostHealthTracker? endpointHealth,
+    DomainDnsResolver? dnsResolver,
   }) : _dioFactory = dioFactory ?? Dio.new,
        _getRequest = getRequest,
-       _postRequest = postRequest;
+       _postRequest = postRequest,
+       _endpointHealth =
+           endpointHealth ??
+           (dioFactory == null
+               ? SourceDomainRegistry.instance.apiHealth('picacg')
+               : HostHealthTracker()),
+       _dnsResolver = dnsResolver ?? DomainDnsResolver.instance;
 
   static PicacgNetwork? _cache;
 
@@ -256,20 +283,32 @@ class PicacgNetwork {
     PicacgDioFactory? dioFactory,
     PicacgGetRequest? getRequest,
     PicacgPostRequest? postRequest,
+    HostHealthTracker? endpointHealth,
+    DomainDnsResolver? dnsResolver,
   }) {
-    if (dioFactory == null && getRequest == null && postRequest == null) {
+    if (dioFactory == null &&
+        getRequest == null &&
+        postRequest == null &&
+        endpointHealth == null &&
+        dnsResolver == null) {
       return _cache ??= PicacgNetwork._create();
     }
     return PicacgNetwork._create(
       dioFactory: dioFactory,
       getRequest: getRequest,
       postRequest: postRequest,
+      endpointHealth: endpointHealth,
+      dnsResolver: dnsResolver,
     );
   }
 
   final PicacgDioFactory _dioFactory;
   final PicacgGetRequest? _getRequest;
   final PicacgPostRequest? _postRequest;
+  final HostHealthTracker _endpointHealth;
+  final DomainDnsResolver _dnsResolver;
+
+  HostHealthTracker get endpointHealth => _endpointHealth;
   Future<void> _authenticationQueue = Future<void>.value();
   Future<bool>? _reLoginFuture;
   static final Object _authenticationOwnerKey = Object();
@@ -337,8 +376,105 @@ class PicacgNetwork {
       return const Res(null, errorMessage: '未登录');
     }
 
+    // Ordinary API requests on known PicACG hosts use shared multi-route failover
+    // on transport/5xx errors so blocked lines rotate seamlessly to healthy ones.
+    if (!retried && allowRelogin && _isKnownApiOrigin(uri)) {
+      final candidates = SourceDomainRegistry.instance.mergeApiCandidates(
+        'picacg',
+        <String>[apiUrl, ...picacgApiHosts.values],
+        orderByHealth: false,
+      );
+      return runWithEndpointFailover<Res<Map<String, dynamic>>>(
+        health: _endpointHealth,
+        candidates: candidates,
+        dnsResolver: _dnsResolver,
+        onSuccess: _rememberSuccessfulApiOrigin,
+        onFailure: (candidate, failure) => Log.w(
+          'Pica failover: ${uri.path}',
+          error: '$candidate ($failure)',
+        ),
+        onAllFailed: () => const Res(null, errorMessage: '所有哔咔线路均不可用'),
+        attempt: (origin) async {
+          final targetUri = _replaceOrigin(uri, origin);
+          final outcome = await _sendSingleRequest(
+            method,
+            targetUri,
+            data: data,
+            requiresAuth: requiresAuth,
+            allowRelogin: allowRelogin,
+            retried: retried,
+          );
+          if (outcome.isTransportFailure) {
+            return FailoverAttempt.transportFailure(
+              outcome.failureClass!,
+              fallbackValue: outcome.result,
+            );
+          }
+          if (outcome.result.error) {
+            return FailoverAttempt.businessError(outcome.result);
+          }
+          return FailoverAttempt.success(outcome.result);
+        },
+      );
+    }
+
+    final outcome = await _sendSingleRequest(
+      method,
+      uri,
+      data: data,
+      requiresAuth: requiresAuth,
+      allowRelogin: allowRelogin,
+      retried: retried,
+    );
+    return outcome.result;
+  }
+
+  bool _isKnownApiOrigin(Uri uri) {
+    if (!uri.hasAuthority) return false;
+    final currentOrigin = Uri.tryParse(apiUrl)?.origin;
+    if (currentOrigin == uri.origin) return true;
+    for (final base in picacgApiHosts.values) {
+      if (Uri.tryParse(base)?.origin == uri.origin) return true;
+    }
+    return false;
+  }
+
+  Uri _replaceOrigin(Uri uri, String originUrl) {
+    final target = Uri.tryParse(originUrl);
+    if (target == null || target.host.isEmpty) return uri;
+    return uri.replace(
+      scheme: target.scheme,
+      host: target.host,
+      port: target.hasPort ? target.port : null,
+    );
+  }
+
+  void _rememberSuccessfulApiOrigin(String originUrl) {
+    final parsed = Uri.tryParse(originUrl);
+    if (parsed == null || parsed.host.isEmpty) return;
+    final current = Uri.tryParse(apiUrl);
+    if (current?.origin == parsed.origin) return;
+    state?.setApiBaseUrl(parsed.origin);
+  }
+
+  Future<
+    ({
+      Res<Map<String, dynamic>> result,
+      bool isTransportFailure,
+      EndpointFailureClass? failureClass,
+    })
+  >
+  _sendSingleRequest(
+    String method,
+    Uri uri, {
+    Map<String, String>? data,
+    required bool requiresAuth,
+    required bool allowRelogin,
+    required bool retried,
+  }) async {
     final requestBaseUrl = apiUrl;
     final dio = _dioFactory(_buildOptions(method, _token, uri));
+    attachResilientDns(dio, resolver: _dnsResolver);
     dio.options.validateStatus = (status) =>
         status == 200 || status == 400 || status == 401;
     try {
@@ -354,9 +490,16 @@ class PicacgNetwork {
           !isInAuthenticationOperation) {
         final reloggedIn = await _reLoginOnce();
         if (!reloggedIn) {
-          return const Res(null, errorMessage: '登录失效且重新登录失败');
+          return (
+            result: const Res<Map<String, dynamic>>(
+              null,
+              errorMessage: '登录失效且重新登录失败',
+            ),
+            isTransportFailure: false,
+            failureClass: null,
+          );
         }
-        return request(
+        final retriedRes = await request(
           method,
           _rebaseApiUri(uri, fromBaseUrl: requestBaseUrl),
           data: data,
@@ -364,8 +507,21 @@ class PicacgNetwork {
           allowRelogin: false,
           retried: true,
         );
+        return (
+          result: retriedRes,
+          isTransportFailure: false,
+          failureClass: null,
+        );
       }
       final result = _handle(response);
+      final statusCode = response.statusCode;
+      if (statusCode != null && statusCode >= 500) {
+        return (
+          result: result,
+          isTransportFailure: true,
+          failureClass: EndpointFailureClass.serverError,
+        );
+      }
       if (result.error) {
         Log.w(
           'Pica $method fail',
@@ -374,14 +530,35 @@ class PicacgNetwork {
       } else {
         Log.d('Pica $method', uri.path);
       }
-      return result;
+      return (
+        result: result,
+        isTransportFailure: false,
+        failureClass: null,
+      );
     } on DioException catch (error) {
       final message = _dioErrMsg(error);
       Log.e('Pica $method error', error: '${uri.path} → $message');
-      return Res(null, errorMessage: message);
+      final failureClass =
+          error.type == DioExceptionType.connectionTimeout ||
+              error.type == DioExceptionType.sendTimeout ||
+              error.type == DioExceptionType.receiveTimeout
+          ? EndpointFailureClass.timeout
+          : EndpointFailureClass.network;
+      return (
+        result: Res<Map<String, dynamic>>(null, errorMessage: message),
+        isTransportFailure: true,
+        failureClass: failureClass,
+      );
     } catch (error) {
       Log.e('Pica $method error', error: '${uri.path} → $error');
-      return Res(null, errorMessage: error.toString());
+      return (
+        result: Res<Map<String, dynamic>>(
+          null,
+          errorMessage: error.toString(),
+        ),
+        isTransportFailure: true,
+        failureClass: EndpointFailureClass.network,
+      );
     }
   }
 
@@ -487,11 +664,10 @@ class PicacgNetwork {
   /// 登录成功返回 token 与实际成功的 API 接入点。
   Future<Res<PicacgLoginResult>> login(String email, String password) async {
     Res<Map<String, dynamic>>? lastFailure;
-    final candidates = <String>{
+    final candidates = _endpointHealth.order(<String>{
       apiUrl,
-      picacgApiHosts['picacomic']!,
-      picacgApiHosts['go2778']!,
-    };
+      ...picacgApiHosts.values,
+    });
     for (final base in candidates) {
       final uri = Uri.parse('$base/auth/sign-in');
       final response = await request(
@@ -508,6 +684,7 @@ class PicacgNetwork {
       final message = jsonString(response.data['message']);
       final token = jsonString(jsonMap(response.data['data'])['token']);
       if ((message == 'success' || message.isEmpty) && token.isNotEmpty) {
+        _endpointHealth.recordSuccess(base);
         return Res(PicacgLoginResult(token: token, apiBaseUrl: base));
       }
       lastFailure = Res(
@@ -516,6 +693,16 @@ class PicacgNetwork {
       );
     }
     return Res(null, errorMessage: lastFailure?.errorMessage ?? '登录失败');
+  }
+
+  /// 调用 `GET /app/picacomic/dns/resolve` 解析线路与过滤被污染 IP，写入共享 [DomainDnsResolver]。
+  Future<int> resolveSmartDns({String domain = 'picaapi.picacomic.com'}) async {
+    final uri = Uri.parse(
+      '$apiUrl/app/picacomic/dns/resolve',
+    ).replace(queryParameters: <String, String>{'domain': domain});
+    final res = await request('GET', uri, requiresAuth: false);
+    if (res.error) return 0;
+    return _dnsResolver.ingestSmartDnsPayload(res.data);
   }
 
   /// 用户档案。

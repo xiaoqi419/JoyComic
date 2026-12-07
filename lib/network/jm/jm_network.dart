@@ -14,9 +14,11 @@ import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
 import '../../comic_source/detail_models.dart';
+import '../../comic_source/domain_discovery.dart';
 import '../../foundation/detail_text.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_credential_store.dart';
+import '../doh_resolver.dart';
 import '../json_value.dart';
 import '../res.dart';
 import '../source_state.dart';
@@ -48,6 +50,11 @@ const jmBuiltInDomains = <String>[
   'jmcomic2.me',
   'jmcomic3.pw',
   'jmcomic4.win',
+];
+
+/// JM 启动引导加密线路列表地址（AES-256-ECB + `md5(domainSecretString)`）。
+const jmBootstrapUrls = <String>[
+  'https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt',
 ];
 
 /// 可切换的图床候选域名列表（章节图与封面所在 host）。
@@ -425,6 +432,16 @@ class JmNetwork {
   /// （登录探测或 setting 返回的主站），剩余内置候选兜底轮询。
   List<String> get _domainCandidates {
     final pool = <String>[...jmBuiltInDomains];
+    for (final url in SourceDomainRegistry.instance.mergeApiCandidates(
+      'jm',
+      const <String>[],
+      orderByHealth: false,
+    )) {
+      final host = Uri.tryParse(url)?.host ?? '';
+      if (host.isNotEmpty && !pool.contains(host)) {
+        pool.insert(0, host);
+      }
+    }
     void lift(String raw) {
       final clean = raw.replaceAll(RegExp(r'^https?://'), '').split('/').first;
       if (clean.isEmpty) return;
@@ -437,6 +454,15 @@ class JmNetwork {
     lift(state?.preferredDomain ?? '');
     return pool;
   }
+
+  /// 从加密引导源拉取最新 JM API 域名列表并注册到共享线路池。
+  Future<List<String>> discoverBootstrapDomains({bool forceRefresh = false}) =>
+      EncryptedBootstrapDiscovery.instance.discover(
+        sourceKey: 'jm',
+        urls: jmBootstrapUrls,
+        keySecret: domainSecretString,
+        forceRefresh: forceRefresh,
+      );
 
   // ============================ 通用 GET / POST ============================
 
@@ -455,6 +481,7 @@ class JmNetwork {
     final options = buildApiOptions(time, byte: true, avs: state?.avs ?? '');
     options.validateStatus = (i) => i == 200 || i == 401;
     final dio = _dioFactory(options);
+    attachResilientDns(dio);
     dio.interceptors.add(CookieManager(cookieJar));
     try {
       final res = await dio.get<List<int>>(url);
@@ -508,6 +535,7 @@ class JmNetwork {
       avs: includeAvs ? state?.avs ?? '' : '',
     );
     final dio = _dioFactory(options);
+    attachResilientDns(dio);
     dio.interceptors.add(CookieManager(cookieJar));
     try {
       final res = await dio.post<List<int>>(
@@ -666,6 +694,7 @@ class JmNetwork {
 
       final time = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final dio = _dioFactory(buildApiOptions(time, post: true));
+      attachResilientDns(dio);
       dio.options.validateStatus = (_) => true;
       try {
         for (final domain in ordered) {
@@ -809,6 +838,7 @@ class JmNetwork {
     return _endpointHealth.singleFlight(flightKey, () async {
       final time = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final dio = _dioFactory(buildApiOptions(time, post: true));
+      attachResilientDns(dio);
       dio.options.validateStatus = (_) => true;
       final completer = Completer<int?>();
       var remaining = domains.length;
@@ -953,6 +983,7 @@ class JmNetwork {
         validateStatus: (_) => true,
       ),
     );
+    attachResilientDns(dio);
     final stopwatch = Stopwatch()..start();
     try {
       Response<dynamic> response;

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../doh_resolver.dart';
 import '../res.dart';
 import 'hitomi_models.dart';
 import 'hitomi_parsing.dart';
@@ -34,7 +35,9 @@ class HitomiNetwork {
                 'Referer': 'https://hitomi.la/',
               },
             ),
-          );
+          ) {
+    attachResilientDns(_dio);
+  }
 
   static final HitomiNetwork instance = HitomiNetwork();
 

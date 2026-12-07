@@ -4,7 +4,10 @@ library;
 import 'package:dio/dio.dart';
 
 import '../foundation/log.dart';
+import '../network/doh_resolver.dart';
+import '../network/domain_health.dart';
 import 'comic_source.dart';
+import 'domain_discovery.dart';
 import 'source_adapter.dart';
 import 'source_registry.dart';
 
@@ -104,23 +107,33 @@ typedef EndpointProbeFunc =
 class SourceSpeedTester {
   SourceSpeedTester({EndpointProbeFunc? probe, Dio? dio})
     : _customProbe = probe,
-      _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(milliseconds: 3500),
-              receiveTimeout: const Duration(milliseconds: 3500),
-              sendTimeout: const Duration(milliseconds: 3500),
-              validateStatus: (status) => status != null && status < 500,
-            ),
-          );
+      _dio = dio ?? _createDefaultProbeDio();
+
+  static Dio _createDefaultProbeDio() {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(milliseconds: 3500),
+        receiveTimeout: const Duration(milliseconds: 3500),
+        sendTimeout: const Duration(milliseconds: 3500),
+        validateStatus: (status) => status != null && status < 500,
+      ),
+    );
+    attachResilientDns(dio);
+    return dio;
+  }
 
   static final SourceSpeedTester instance = SourceSpeedTester();
 
   final EndpointProbeFunc? _customProbe;
   final Dio _dio;
+  final DifferentialBlockChecker _blockChecker = DifferentialBlockChecker();
   final Map<String, SourceSpeedTestReport> latestReports =
       <String, SourceSpeedTestReport>{};
+
+  /// Differential reachability check comparing [targetUrl] against an
+  /// independent control host to separate DNS/SNI blocks from offline state.
+  Future<BlockCheckResult> diagnoseNetwork(String targetUrl) =>
+      _blockChecker.check(targetUrl);
 
   Future<({bool reachable, int? latencyMs, int? statusCode, String? error})>
   _defaultProbe(SourceEndpointCandidate candidate) async {
@@ -210,11 +223,35 @@ class SourceSpeedTester {
     ComicSourceAdapter adapter, {
     ComicSource? liveSource,
     bool applyFastest = true,
+    bool? runDiscovery,
   }) async {
+    final shouldDiscover = runDiscovery ?? (_customProbe == null);
+    if (shouldDiscover) {
+      try {
+        await adapter.discoverEndpoints().timeout(const Duration(seconds: 4));
+      } catch (_) {}
+    }
     final candidates = adapter.endpointCandidates;
     final probed = await Future.wait([
       for (final candidate in candidates) _probeCandidate(candidate),
     ]);
+
+    final sourceKey = adapter.descriptor.key;
+    final apiHealth = SourceDomainRegistry.instance.apiHealth(sourceKey);
+    final imageHealth = SourceDomainRegistry.instance.imageHealth(sourceKey);
+    for (final result in probed) {
+      final tracker = result.candidate.kind == EndpointKind.api
+          ? apiHealth
+          : imageHealth;
+      if (result.reachable) {
+        tracker.recordSuccess(result.candidate.url);
+      } else {
+        tracker.recordFailure(
+          result.candidate.url,
+          EndpointFailureClass.network,
+        );
+      }
+    }
 
     final apiResults = probed
         .where((result) => result.candidate.kind == EndpointKind.api)
@@ -226,13 +263,13 @@ class SourceSpeedTester {
       ..sort(_compareResults);
 
     final report = SourceSpeedTestReport(
-      sourceKey: adapter.descriptor.key,
+      sourceKey: sourceKey,
       sourceName: adapter.descriptor.name,
       testedAt: DateTime.now(),
       apiResults: apiResults,
       imageResults: imageResults,
     );
-    latestReports[adapter.descriptor.key] = report;
+    latestReports[sourceKey] = report;
 
     if (applyFastest && liveSource != null) {
       adapter.applyFastestEndpoints(

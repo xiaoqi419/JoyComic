@@ -6,9 +6,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../comic_source/domain_discovery.dart';
 import '../../../foundation/disk_image_cache.dart';
 import '../../../foundation/jm_image_recombine.dart';
 import '../../../foundation/log.dart';
+import '../../../network/doh_resolver.dart';
+import '../../../network/domain_health.dart';
 import '../../../network/jm/jm_image.dart';
 import '../../../network/jm/jm_image_health.dart';
 import '../../../network/jm/jm_network.dart' show jmScrambleId;
@@ -274,23 +277,33 @@ class ReaderNetworkImageProvider
   final String? traceId;
   final int? imageIndex;
 
-  static final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 4),
-      receiveTimeout: const Duration(seconds: 20),
-      responseType: ResponseType.bytes,
-      // Let HttpClient manage content decompression; callers must not force
-      // opaque Accept-Encoding that leaves compressed bytes undecoded.
-      validateStatus: (status) => status != null && status < 500,
-    ),
-  );
+  static final Dio _dio = () {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 20),
+        responseType: ResponseType.bytes,
+        // Let HttpClient manage content decompression; callers must not force
+        // opaque Accept-Encoding that leaves compressed bytes undecoded.
+        validateStatus: (status) => status != null && status < 500,
+      ),
+    );
+    attachResilientDns(dio);
+    return dio;
+  }();
 
   List<String> get _urls {
     final values = <String>{
       ...jmImageUrlCandidates(url, additionalBases: fallbackUrls),
       ...fallbackUrls,
     }.where((value) => value.trim().isNotEmpty).toList(growable: false);
-    return isJmImageUrl(url) ? jmImageHealth.orderUrls(values) : values;
+    if (isJmImageUrl(url)) return jmImageHealth.orderUrls(values);
+    if (values.length > 1) {
+      return SourceDomainRegistry.instance
+          .imageHealth('shared-media')
+          .orderUrls(values);
+    }
+    return values;
   }
 
   @override
@@ -380,9 +393,15 @@ class ReaderNetworkImageProvider
         }
         final uri = Uri.tryParse(candidate);
         final host = uri?.host;
-        if (isJmImageUrl(candidate) && host != null && host.isNotEmpty) {
-          jmImageHealth.recordSuccess(host);
-          jmBaseUrl = '${uri!.scheme}://$host';
+        if (host != null && host.isNotEmpty) {
+          if (isJmImageUrl(candidate)) {
+            jmImageHealth.recordSuccess(host);
+            jmBaseUrl = '${uri!.scheme}://$host';
+          } else if (key.fallbackUrls.isNotEmpty) {
+            SourceDomainRegistry.instance
+                .imageHealth('shared-media')
+                .recordSuccess(host);
+          }
         }
         Log.i(
           'Reader bytes ready',
@@ -401,8 +420,20 @@ class ReaderNetworkImageProvider
         lastError = StateError(sanitized);
         lastStack = stackTrace;
         final host = Uri.tryParse(candidate)?.host;
-        if (isJmImageUrl(candidate) && host != null && host.isNotEmpty) {
-          jmImageHealth.recordFailure(host, _imageFailure(error));
+        if (host != null && host.isNotEmpty) {
+          if (isJmImageUrl(candidate)) {
+            jmImageHealth.recordFailure(host, _imageFailure(error));
+          } else if (key.fallbackUrls.isNotEmpty) {
+            final imgFail = _imageFailure(error);
+            SourceDomainRegistry.instance
+                .imageHealth('shared-media')
+                .recordFailure(
+                  host,
+                  imgFail == ImageFailure.timeout
+                      ? EndpointFailureClass.timeout
+                      : EndpointFailureClass.network,
+                );
+          }
         }
         final redacted = ReaderDiagnostics.redactStackTrace(stackTrace);
         Log.w(

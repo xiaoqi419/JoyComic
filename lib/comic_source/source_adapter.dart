@@ -63,6 +63,10 @@ abstract class ComicSourceAdapter {
 
   ComicSource buildSource();
 
+  /// Optional runtime discovery hook (e.g., encrypted bootstrap feeds or smart
+  /// DNS APIs) called before [SourceSpeedTester] probes [endpointCandidates].
+  Future<void> discoverEndpoints() => Future<void>.value();
+
   /// Candidate API and image endpoints evaluated by [SourceSpeedTester].
   List<SourceEndpointCandidate> get endpointCandidates =>
       const <SourceEndpointCandidate>[];
