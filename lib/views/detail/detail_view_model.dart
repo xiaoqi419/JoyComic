@@ -492,6 +492,14 @@ class DetailViewModel extends ChangeNotifier {
   Future<String?> _chapterThumbnailImageKey(ComicChapter chapter) async {
     final direct = _directChapterThumbnail(chapter);
     if (direct != null) return direct;
+    final source = ComicSource.find(sourceKey);
+    if (source != null && !source.supportsChapterThumbnailFallback) {
+      final info = _data?.info;
+      final cover = info?.cover.trim() ?? '';
+      if (cover.isNotEmpty) return cover;
+      final firstThumb = info?.thumbnails?.firstOrNull?.trim() ?? '';
+      return firstThumb.isEmpty ? null : firstThumb;
+    }
     final pages = await loadChapterPages(chapter);
     if (pages.error || pages.data.isEmpty) return null;
     final first = pages.data.first.trim();

@@ -223,22 +223,35 @@ class HitomiGgResolver {
 
   String subdomainFromUrl(String url, {String base = 'w'}) {
     final m = RegExp(r'/[0-9a-f]{61}([0-9a-f]{2})([0-9a-f])').firstMatch(url);
-    if (m == null) return 'a';
+    if (m == null) {
+      if (base == 'w') return 'w1';
+      if (base == 'a') return 'a1';
+      return 'a';
+    }
     final g = int.parse('${m.group(2)}${m.group(1)}', radix: 16);
-    final ch = String.fromCharCode(97 + _mm(g));
+    final idx = _mm(g);
+    final ch = String.fromCharCode(97 + idx);
     if (base == 'tn') return '${ch}tn';
-    if (base == 'w') return ch == 'a' ? 'w1' : 'w2';
+    if (base == 'w') return idx == 0 ? 'w1' : 'w2';
+    if (base == 'a') return idx == 0 ? 'a1' : 'a2';
     return base;
   }
 
   String urlFromHash(HitomiFile file, String baseDomain) {
     final useWebp = file.hasWebp;
-    final dir = useWebp ? 'webp' : 'images';
-    final ext = useWebp
-        ? 'webp'
-        : (file.name.contains('.') ? file.name.split('.').last : 'webp');
+    final useAvif = !useWebp && file.hasAvif;
     final prefix = b.isEmpty ? s(file.hash) : '$b/${s(file.hash)}';
-    final rawUrl = 'https://$baseDomain/$dir/$prefix/${file.hash}.$ext';
+    if (useWebp || useAvif) {
+      final ext = useWebp ? 'webp' : 'avif';
+      final base = useWebp ? 'w' : 'a';
+      // Modern Hitomi serves webp/avif directly under /<b/s(hash)/hash>.<ext>
+      // (no /webp/ or /avif/ subdirectory).
+      final rawUrl = 'https://$baseDomain/$prefix/${file.hash}.$ext';
+      final subdomain = subdomainFromUrl(rawUrl, base: base);
+      return rawUrl.replaceFirst('https://', 'https://$subdomain.');
+    }
+    final ext = file.name.contains('.') ? file.name.split('.').last : 'webp';
+    final rawUrl = 'https://$baseDomain/images/$prefix/${file.hash}.$ext';
     final subdomain = subdomainFromUrl(rawUrl, base: 'w');
     return rawUrl.replaceFirst('https://', 'https://$subdomain.');
   }

@@ -185,4 +185,22 @@ void main() {
     expect(pages.error, isFalse);
     expect(pages.data, hasLength(2));
   });
+
+  test('parseHtGalleryImages preserves verify query tokens and fast_img_host', () {
+    const escapedVerifyHtml = r'''
+<script type="text/javascript">
+document.writeln("		var fast_img_host=\"\";");
+document.writeln("		var imglist = [{ url: fast_img_host+\"//img5.qy0.ru/data/4107/98/01.jpg?verify=1796623200-l2jP_085f\", caption: \"[01]\"},{ url: fast_img_host+\"//img5.qy0.ru/data/4107/98/02.jpg?verify=1796623200-GHcqaS7B\", caption: \"[02]\"}];");
+</script>
+''';
+    final urls = parseHtGalleryImages(escapedVerifyHtml);
+    expect(urls, <String>[
+      'https://img5.qy0.ru/data/4107/98/01.jpg?verify=1796623200-l2jP_085f',
+      'https://img5.qy0.ru/data/4107/98/02.jpg?verify=1796623200-GHcqaS7B',
+    ]);
+
+    final src = buildHtmangaSource();
+    final cfg = src.getImageLoadingConfig!(urls.first, '410798', '1');
+    expect(cfg['cacheKey'], 'ht_img|410798|/data/4107/98/01.jpg');
+  });
 }

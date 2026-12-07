@@ -244,10 +244,14 @@ ComicSource buildNhentaiSource({
     },
     getThumbnailLoadingConfig: (imageKey) => <String, dynamic>{
       'url': imageKey,
+      'cacheKey': client.mediaCacheKey(imageKey),
+      'fallbackUrls': client.mediaFallbackUrls(imageKey),
       'headers': client.imageHeaders(),
     },
     getImageLoadingConfig: (imageKey, comicId, epId) => <String, dynamic>{
       'url': imageKey,
+      'cacheKey': client.mediaCacheKey(imageKey),
+      'fallbackUrls': client.mediaFallbackUrls(imageKey),
       'headers': client.imageHeaders(),
     },
   );

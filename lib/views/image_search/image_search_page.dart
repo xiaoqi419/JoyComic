@@ -18,6 +18,7 @@ import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/empty_state.dart';
+import '../detail/detail_navigation.dart';
 
 typedef ImageSearchPicker = Future<XFile?> Function(ImageSource source);
 typedef SauceNaoPageSearch =
@@ -330,7 +331,10 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       onItemTap: (item) => context.push(
-                        '/detail/${item.sourceKey ?? 'jm'}/${item.id}',
+                        detailComicRoute(
+                          sourceKey: item.sourceKey ?? 'jm',
+                          comicId: item.id,
+                        ),
                       ),
                     ),
             ),

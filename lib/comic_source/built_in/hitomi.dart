@@ -149,7 +149,9 @@ ComicSource buildHitomiSource({HitomiNetwork? network}) {
               pageCount: comic.files.length,
             ),
           ],
-          thumbnails: const <String>[],
+          thumbnails: comic.cover.isEmpty
+              ? const <String>[]
+              : <String>[comic.cover],
           sourceKey: 'hitomi',
           comicId: comic.id,
           authors: comic.artists,
@@ -163,9 +165,65 @@ ComicSource buildHitomiSource({HitomiNetwork? network}) {
       'url': imageKey,
       'headers': client.imageHeaders(),
     },
-    getImageLoadingConfig: (imageKey, comicId, epId) => <String, dynamic>{
-      'url': imageKey,
-      'headers': client.imageHeaders(),
+    getImageLoadingConfig: (imageKey, comicId, epId) {
+      final fallbacks = _hitomiFormatFallbacks(imageKey);
+      final parsed = Uri.tryParse(imageKey);
+      final cacheKey = parsed != null && parsed.path.isNotEmpty
+          ? 'hitomi_img|$comicId|${parsed.path}'
+          : 'hitomi_img|$comicId|$imageKey';
+      return <String, dynamic>{
+        'url': imageKey,
+        'cacheKey': cacheKey,
+        if (fallbacks.isNotEmpty) 'fallbackUrls': fallbacks,
+        'headers': client.imageHeaders(),
+      };
     },
   );
+}
+
+List<String> _hitomiFormatFallbacks(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.isEmpty) return const <String>[];
+  final host = uri.host.toLowerCase();
+  if (host.startsWith('a1.') && uri.path.endsWith('.avif')) {
+    return <String>[
+      uri
+          .replace(
+            host: 'w1.${host.substring(3)}',
+            path: '${uri.path.substring(0, uri.path.length - 5)}.webp',
+          )
+          .toString(),
+    ];
+  }
+  if (host.startsWith('a2.') && uri.path.endsWith('.avif')) {
+    return <String>[
+      uri
+          .replace(
+            host: 'w2.${host.substring(3)}',
+            path: '${uri.path.substring(0, uri.path.length - 5)}.webp',
+          )
+          .toString(),
+    ];
+  }
+  if (host.startsWith('w1.') && uri.path.endsWith('.webp')) {
+    return <String>[
+      uri
+          .replace(
+            host: 'a1.${host.substring(3)}',
+            path: '${uri.path.substring(0, uri.path.length - 5)}.avif',
+          )
+          .toString(),
+    ];
+  }
+  if (host.startsWith('w2.') && uri.path.endsWith('.webp')) {
+    return <String>[
+      uri
+          .replace(
+            host: 'a2.${host.substring(3)}',
+            path: '${uri.path.substring(0, uri.path.length - 5)}.avif',
+          )
+          .toString(),
+    ];
+  }
+  return const <String>[];
 }

@@ -23,6 +23,7 @@ import '../../theme/app_typography.dart';
 import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
+import '../detail/detail_navigation.dart';
 
 List<ComicSource> _defaultSourcesProvider() => ComicSource.sources;
 
@@ -488,7 +489,9 @@ class _FavoritesPageState extends State<FavoritesPage>
       if (!allowed) return;
     }
     if (!mounted) return;
-    context.push('/detail/${item.sourceKey}/${item.comicId}');
+    context.push(
+      detailComicRoute(sourceKey: item.sourceKey, comicId: item.comicId),
+    );
   }
 
   Future<void> _removeFavorite(FavoriteLibraryItem item) async {

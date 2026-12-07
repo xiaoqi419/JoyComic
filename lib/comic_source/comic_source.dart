@@ -140,6 +140,7 @@ class ComicSource {
 
   final LoadComicFunc? loadComicInfo;
   final LoadComicPagesFunc? loadComicPages;
+  final bool supportsChapterThumbnailFallback;
 
   final GetImageLoadingConfigFunc getImageLoadingConfig;
   final GetThumbnailLoadingConfigFunc getThumbnailLoadingConfig;
@@ -234,6 +235,7 @@ class ComicSource {
     this.settings = const [],
     this.loadComicInfo,
     this.loadComicPages,
+    this.supportsChapterThumbnailFallback = true,
     this.getImageLoadingConfig,
     this.getThumbnailLoadingConfig,
     this.matchBriefIdReg,

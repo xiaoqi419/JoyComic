@@ -5,6 +5,11 @@ import '../../comic_source/detail_models.dart';
 import '../reader/state/comic_state.dart';
 import 'detail_view_model.dart';
 
+String detailComicRoute({
+  required String sourceKey,
+  required String comicId,
+}) => Uri(pathSegments: <String>['', 'detail', sourceKey, comicId]).toString();
+
 String detailSearchRoute({required String sourceKey, required String keyword}) {
   return Uri(
     path: '/search/${Uri.encodeComponent(sourceKey)}',

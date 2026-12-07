@@ -242,7 +242,7 @@ final class ReaderV2PageLoader {
     if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) {
       return true;
     }
-    return bytes.length >= 12 &&
+    if (bytes.length >= 12 &&
         bytes[0] == 0x52 &&
         bytes[1] == 0x49 &&
         bytes[2] == 0x46 &&
@@ -250,7 +250,20 @@ final class ReaderV2PageLoader {
         bytes[8] == 0x57 &&
         bytes[9] == 0x45 &&
         bytes[10] == 0x42 &&
-        bytes[11] == 0x50;
+        bytes[11] == 0x50) {
+      return true;
+    }
+    // AVIF / ISOBMFF: `....ftypavif` / `avis` / `mif1`
+    return bytes.length >= 12 &&
+        bytes[4] == 0x66 &&
+        bytes[5] == 0x74 &&
+        bytes[6] == 0x79 &&
+        bytes[7] == 0x70 &&
+        ((bytes[8] == 0x61 && bytes[9] == 0x76 && bytes[10] == 0x69) ||
+            (bytes[8] == 0x6d &&
+                bytes[9] == 0x69 &&
+                bytes[10] == 0x66 &&
+                bytes[11] == 0x31));
   }
 
   static ImageFailure _imageFailure(Object error) {

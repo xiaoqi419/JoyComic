@@ -15,6 +15,7 @@ import '../../theme/app_safe_area.dart';
 import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
+import '../detail/detail_navigation.dart';
 import '../reader/state/comic_state.dart';
 
 class HistoryPageController extends ChangeNotifier {
@@ -105,7 +106,9 @@ class _HistoryPageState extends State<HistoryPage> {
       if (!allowed) return;
     }
     if (!mounted) return;
-    context.push('/detail/${record.source}/${record.comic}');
+    context.push(
+      detailComicRoute(sourceKey: record.source, comicId: record.comic),
+    );
   }
 
   @override

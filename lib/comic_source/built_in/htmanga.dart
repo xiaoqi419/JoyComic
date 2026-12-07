@@ -170,12 +170,22 @@ ComicSource buildHtmangaSource({
     loadComicPages: (id, ep) => client.getImages(id),
     getThumbnailLoadingConfig: (imageKey) => <String, dynamic>{
       'url': imageKey,
+      'cacheKey': _htImageCacheKey(imageKey),
       'headers': client.imageHeaders(),
     },
     getImageLoadingConfig: (imageKey, comicId, epId) => <String, dynamic>{
       'url': imageKey,
+      'cacheKey': _htImageCacheKey(imageKey, comicId: comicId),
       'headers': client.imageHeaders(),
     },
   );
   return source;
+}
+
+String _htImageCacheKey(String imageKey, {String? comicId}) {
+  final parsed = Uri.tryParse(imageKey.trim());
+  final path = (parsed != null && parsed.path.isNotEmpty)
+      ? parsed.path
+      : imageKey.trim();
+  return comicId == null ? 'ht_img|$path' : 'ht_img|$comicId|$path';
 }

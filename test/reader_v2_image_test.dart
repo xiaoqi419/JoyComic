@@ -539,4 +539,26 @@ void main() {
       isEmpty,
     );
   });
+
+  test('page loader accepts ISOBMFF AVIF bytes (Hitomi modern pages)', () async {
+    final avifHeader = Uint8List.fromList(<int>[
+      0x00, 0x00, 0x00, 0x1c, // box size
+      0x66, 0x74, 0x79, 0x70, // 'ftyp'
+      0x61, 0x76, 0x69, 0x66, // 'avif'
+      0x00, 0x00, 0x00, 0x00,
+    ]);
+    final loader = ReaderV2PageLoader(
+      candidateFetcher: (_, _, _) async => avifHeader,
+    );
+    final session = ReaderV2Session(traceId: 'avif-test');
+    final bytes = await loader.load(
+      const ReaderV2Page(
+        index: 0,
+        url: 'https://a1.gold-usergeneratedcontent.net/1796630402/1/abc.avif',
+        cacheKey: 'hitomi-avif-0',
+      ),
+      session,
+    );
+    expect(bytes, avifHeader);
+  });
 }

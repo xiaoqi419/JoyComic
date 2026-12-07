@@ -1,5 +1,7 @@
-/// Network client for nHentai.
+/// Network client for nHentai (REST API v2 primary, HTML fallback).
 library;
+
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
@@ -20,6 +22,20 @@ const String _nhentaiUserAgent =
 
 const String nhentaiCloudflareMessage =
     'nHentai 触发了 Cloudflare 人机验证，请在浏览器/WebView 中手动完成验证后同步 Cookie 重试';
+
+const List<String> nhentaiDefaultImageServers = <String>[
+  'https://i1.nhentai.net',
+  'https://i2.nhentai.net',
+  'https://i3.nhentai.net',
+  'https://i4.nhentai.net',
+];
+
+const List<String> nhentaiDefaultThumbServers = <String>[
+  'https://t1.nhentai.net',
+  'https://t2.nhentai.net',
+  'https://t3.nhentai.net',
+  'https://t4.nhentai.net',
+];
 
 class NhentaiNetwork {
   NhentaiNetwork({Dio? dio, String? baseUrl})
@@ -45,6 +61,15 @@ class NhentaiNetwork {
   String _baseUrl;
   String _cookieHeader = '';
   String _userAgent = _nhentaiUserAgent;
+  List<String> _imageServers = List<String>.of(nhentaiDefaultImageServers);
+  List<String> _thumbServers = List<String>.of(nhentaiDefaultThumbServers);
+  bool _cdnLoaded = false;
+  final Map<String, int> _tagIdCache = <String, int>{
+    'language/chinese': 29963,
+    'language/japanese': 6346,
+    'language/english': 12227,
+  };
+  final Map<String, List<String>> _pageUrlsCache = <String, List<String>>{};
 
   String get baseUrl => _baseUrl;
 
@@ -88,6 +113,79 @@ class NhentaiNetwork {
     if (_cookieHeader.isNotEmpty) 'Cookie': _cookieHeader,
   };
 
+  /// Host-agnostic cache key so CDN mirrors (`i1..i4`, `t1..t4`) share cache.
+  String mediaCacheKey(String url) {
+    final trimmed = url.trim();
+    final parsed = Uri.tryParse(trimmed);
+    final path = (parsed != null && parsed.path.isNotEmpty)
+        ? parsed.path
+        : trimmed;
+    return 'nh_img|$path';
+  }
+
+  /// Alternate CDN mirror URLs for a given nHentai image/thumbnail URL.
+  List<String> mediaFallbackUrls(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.host.isEmpty) return const <String>[];
+    final lowerHost = uri.host.toLowerCase();
+    if (!lowerHost.endsWith('.nhentai.net')) return const <String>[];
+    final servers = lowerHost.startsWith('t') ? _thumbServers : _imageServers;
+    final currentOrigin = '${uri.scheme}://${uri.host}';
+    final fallbacks = <String>[];
+    for (final base in servers) {
+      if (base == currentOrigin) continue;
+      final parsedBase = Uri.tryParse(base);
+      if (parsedBase == null || parsedBase.host.isEmpty) continue;
+      fallbacks.add(uri.replace(scheme: parsedBase.scheme, host: parsedBase.host).toString());
+    }
+    return fallbacks;
+  }
+
+  Future<void> _ensureCdnServers() async {
+    if (_cdnLoaded) return;
+    _cdnLoaded = true;
+    final payload = await _getV2Json('$_baseUrl/api/v2/cdn');
+    if (payload is! Map) return;
+    final imgs = (payload['image_servers'] as List?)
+        ?.map((e) => e.toString().trim())
+        .where((e) => e.startsWith('http'))
+        .toList(growable: false);
+    if (imgs != null && imgs.isNotEmpty) _imageServers = imgs;
+    final thumbs = (payload['thumb_servers'] as List?)
+        ?.map((e) => e.toString().trim())
+        .where((e) => e.startsWith('http'))
+        .toList(growable: false);
+    if (thumbs != null && thumbs.isNotEmpty) _thumbServers = thumbs;
+  }
+
+  Future<dynamic> _getV2Json(String url) async {
+    try {
+      final response = await DomainDnsResolver.instance.runWithDohRetry(
+        Uri.parse(url),
+        () => _dio.get<String>(
+          url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: <String, String>{
+              'User-Agent': _userAgent,
+              'Accept': 'application/json',
+              'Referer': '$_baseUrl/',
+              if (_cookieHeader.isNotEmpty) 'Cookie': _cookieHeader,
+            },
+          ),
+        ),
+        enabled: _usesDefaultDio,
+      );
+      final body = (response.data ?? '').trim();
+      if (body.isEmpty || (!body.startsWith('{') && !body.startsWith('['))) {
+        return null;
+      }
+      return jsonDecode(body);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Res<String>> _get(String url) async {
     try {
       final response = await DomainDnsResolver.instance.runWithDohRetry(
@@ -129,6 +227,32 @@ class NhentaiNetwork {
   }
 
   Future<Res<NhentaiHomeData>> getHomePage({int page = 1}) async {
+    final results = await Future.wait([
+      _getV2Json('$_baseUrl/api/v2/galleries/popular'),
+      _getV2Json('$_baseUrl/api/v2/galleries?page=$page'),
+    ]);
+    final popularJson = results[0];
+    final latestJson = results[1];
+    if (latestJson is Map<String, dynamic>) {
+      final popular = popularJson is List
+          ? parseNhentaiV2BriefList(
+              popularJson,
+              thumbBaseUrl: _thumbServers.first,
+            )
+          : const <NhentaiComicBrief>[];
+      final parsedLatest = parseNhentaiV2PaginatedList(
+        latestJson,
+        thumbBaseUrl: _thumbServers.first,
+      );
+      return Res(
+        NhentaiHomeData(
+          popular: popular,
+          latest: parsedLatest.comics,
+          maxPage: parsedLatest.maxPage,
+        ),
+      );
+    }
+
     final url = page <= 1 ? _baseUrl : '$_baseUrl/?page=$page';
     final res = await _get(url);
     if (res.error) return Res.fromErrorRes(res);
@@ -139,6 +263,24 @@ class NhentaiNetwork {
     }
   }
 
+  Future<int?> _resolveTagId(String cleanPath) async {
+    final normalized = cleanPath.replaceAll(RegExp(r'^/+|/+$'), '');
+    if (normalized.isEmpty) return null;
+    final cached = _tagIdCache[normalized];
+    if (cached != null) return cached;
+    final parts = normalized.split('/');
+    if (parts.length != 2) return null;
+    final type = Uri.encodeComponent(parts[0]);
+    final slug = Uri.encodeComponent(parts[1]);
+    final payload = await _getV2Json('$_baseUrl/api/v2/tags/$type/$slug');
+    if (payload is Map && payload['id'] is num) {
+      final id = (payload['id'] as num).toInt();
+      _tagIdCache[normalized] = id;
+      return id;
+    }
+    return null;
+  }
+
   Future<Res<List<NhentaiComicBrief>>> getCategoryComics(
     String path,
     int page, {
@@ -146,6 +288,36 @@ class NhentaiNetwork {
   }) async {
     final cleanPath = path.startsWith('/') ? path : '/$path';
     final effectivePath = cleanPath == '/' ? '' : cleanPath;
+
+    if (effectivePath.isEmpty) {
+      final latestJson = await _getV2Json('$_baseUrl/api/v2/galleries?page=$page');
+      if (latestJson is Map<String, dynamic>) {
+        final parsed = parseNhentaiV2PaginatedList(
+          latestJson,
+          thumbBaseUrl: _thumbServers.first,
+        );
+        return Res(parsed.comics, subData: parsed.maxPage);
+      }
+    } else {
+      final tagId = await _resolveTagId(effectivePath);
+      if (tagId != null) {
+        final sortValue = sort.replaceFirst(RegExp(r'^&?sort='), '');
+        final sortQuery = sortValue.isEmpty
+            ? ''
+            : '&sort=${Uri.encodeQueryComponent(sortValue)}';
+        final taggedJson = await _getV2Json(
+          '$_baseUrl/api/v2/galleries/tagged?tag_id=$tagId&page=$page$sortQuery',
+        );
+        if (taggedJson is Map<String, dynamic>) {
+          final parsed = parseNhentaiV2PaginatedList(
+            taggedJson,
+            thumbBaseUrl: _thumbServers.first,
+          );
+          return Res(parsed.comics, subData: parsed.maxPage);
+        }
+      }
+    }
+
     final url = '$_baseUrl$effectivePath/?page=$page$sort';
     final res = await _get(url);
     if (res.error) return Res.fromErrorRes(res);
@@ -163,7 +335,7 @@ class NhentaiNetwork {
     String sort = '',
   }) async {
     final trimmed = keyword.trim();
-    if (page == 1) {
+    if (page == 1 && trimmed.isNotEmpty) {
       final directPattern = RegExp(
         r'^(?:nh|nhentai|#)?\s*(\d+)$',
         caseSensitive: false,
@@ -189,6 +361,22 @@ class NhentaiNetwork {
       }
     }
 
+    final effectiveQuery = trimmed.isEmpty ? 'pages:>0' : trimmed;
+    final sortValue = sort.replaceFirst(RegExp(r'^&?sort='), '');
+    final sortQuery = sortValue.isEmpty
+        ? ''
+        : '&sort=${Uri.encodeQueryComponent(sortValue)}';
+    final v2Search = await _getV2Json(
+      '$_baseUrl/api/v2/search?query=${Uri.encodeQueryComponent(effectiveQuery)}&page=$page$sortQuery',
+    );
+    if (v2Search is Map<String, dynamic>) {
+      final parsed = parseNhentaiV2PaginatedList(
+        v2Search,
+        thumbBaseUrl: _thumbServers.first,
+      );
+      return Res(parsed.comics, subData: parsed.maxPage);
+    }
+
     final url =
         '$_baseUrl/search/?q=${Uri.encodeComponent(trimmed)}&page=$page$sort';
     final res = await _get(url);
@@ -206,6 +394,34 @@ class NhentaiNetwork {
     if (cleanId.isEmpty) {
       return const Res.error('无效的 nHentai 编号');
     }
+    await _ensureCdnServers();
+    final results = await Future.wait([
+      _getV2Json('$_baseUrl/api/v2/galleries/$cleanId'),
+      _getV2Json('$_baseUrl/api/v2/galleries/$cleanId/related'),
+    ]);
+    final detailJson = results[0];
+    final relatedJson = results[1];
+    if (detailJson is Map<String, dynamic>) {
+      final recommendations =
+          (relatedJson is Map && relatedJson['result'] is List)
+          ? parseNhentaiV2BriefList(
+              relatedJson['result'] as List<dynamic>,
+              thumbBaseUrl: _thumbServers.first,
+            )
+          : const <NhentaiComicBrief>[];
+      final parsed = parseNhentaiV2Detail(
+        detailJson,
+        fallbackId: cleanId,
+        recommendations: recommendations,
+        thumbBaseUrl: _thumbServers.first,
+        imageBaseUrl: _imageServers.first,
+      );
+      if (parsed.pageUrls.isNotEmpty) {
+        _pageUrlsCache[cleanId] = List<String>.unmodifiable(parsed.pageUrls);
+      }
+      return Res(parsed.detail);
+    }
+
     final res = await _get('$_baseUrl/g/$cleanId/');
     if (res.error) return Res.fromErrorRes(res);
     try {
@@ -220,6 +436,25 @@ class NhentaiNetwork {
     if (cleanId.isEmpty) {
       return const Res.error('无效的 nHentai 编号');
     }
+    final cached = _pageUrlsCache[cleanId];
+    if (cached != null && cached.isNotEmpty) {
+      return Res(cached);
+    }
+    await _ensureCdnServers();
+    final detailJson = await _getV2Json('$_baseUrl/api/v2/galleries/$cleanId');
+    if (detailJson is Map<String, dynamic>) {
+      final parsed = parseNhentaiV2Detail(
+        detailJson,
+        fallbackId: cleanId,
+        thumbBaseUrl: _thumbServers.first,
+        imageBaseUrl: _imageServers.first,
+      );
+      if (parsed.pageUrls.isNotEmpty) {
+        _pageUrlsCache[cleanId] = List<String>.unmodifiable(parsed.pageUrls);
+        return Res(parsed.pageUrls);
+      }
+    }
+
     final res = await _get('$_baseUrl/g/$cleanId/1/');
     if (res.error) return Res.fromErrorRes(res);
     try {
@@ -238,6 +473,15 @@ class NhentaiNetwork {
     if (cleanId.isEmpty) {
       return const Res.error('无效的 nHentai 编号');
     }
+    final v2Comments = await _getV2Json(
+      '$_baseUrl/api/v2/galleries/$cleanId/comments',
+    );
+    if (v2Comments != null) {
+      try {
+        return Res(parseNhentaiCommentsJson(jsonEncode(v2Comments)));
+      } catch (_) {}
+    }
+
     final res = await _get('$_baseUrl/api/gallery/$cleanId/comments');
     if (res.error) return Res.fromErrorRes(res);
     try {

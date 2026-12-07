@@ -55,9 +55,22 @@ ComicSource buildEhSource({
     filePath: 'built-in',
     version: '1.0.0',
     credentialStore: credentialStore,
+    supportsChapterThumbnailFallback: false,
     idMatcher: RegExp(
       r'^(?:\d+/[0-9a-fA-F]+|https?://e[x-]?hentai\.org/g/\d+/[0-9a-fA-F]+/?)$',
     ),
+    initData: (s) async {
+      final saved = await s.credentialStore.readCredentials(s.key);
+      if (saved != null && saved.user.trim().isNotEmpty) {
+        final first = saved.user.trim();
+        final second = saved.password.trim();
+        if (first.contains('=')) {
+          client.setCookieHeader(first);
+        } else if (second.isNotEmpty) {
+          client.setCookies(memberId: first, passHash: second);
+        }
+      }
+    },
     account: AccountConfig.named(
       registerWebsite: 'https://forums.e-hentai.org/index.php?act=Reg',
       loginWebsite: 'https://forums.e-hentai.org/index.php?act=Login',

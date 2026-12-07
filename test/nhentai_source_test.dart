@@ -238,4 +238,104 @@ void main() {
     expect(home.error, isTrue);
     expect(home.errorMessageWithoutNull, contains('Cloudflare'));
   });
+
+  test('Nhentai v2 REST API parses home, tagged categories, search, detail, pages, comments, and CDN mirrors', () async {
+    final dio = Dio();
+    dio.httpClientAdapter = _MockNhentaiAdapter((options) {
+      final path = options.uri.path;
+      final query = options.uri.queryParameters;
+      if (path == '/api/v2/cdn') {
+        return (
+          status: 200,
+          body: '{"image_servers":["https://i1.nhentai.net","https://i2.nhentai.net"],"thumb_servers":["https://t1.nhentai.net","https://t2.nhentai.net"]}',
+        );
+      }
+      if (path == '/api/v2/galleries/popular') {
+        return (
+          status: 200,
+          body: '[{"id":700001,"english_title":"Pop One","japanese_title":"","thumbnail":"galleries/111/thumb.webp","tag_ids":[29963]}]',
+        );
+      }
+      if (path == '/api/v2/galleries') {
+        return (
+          status: 200,
+          body: '{"result":[{"id":700002,"english_title":"Latest Two","japanese_title":"","thumbnail":"galleries/222/thumb.jpg","tag_ids":[6346]}],"num_pages":42}',
+        );
+      }
+      if (path == '/api/v2/galleries/tagged') {
+        expect(query['tag_id'], '29963');
+        return (
+          status: 200,
+          body: '{"result":[{"id":700003,"english_title":"CN Gallery","japanese_title":"","thumbnail":"galleries/333/thumb.webp","tag_ids":[29963]}],"num_pages":15}',
+        );
+      }
+      if (path == '/api/v2/search') {
+        expect(query['query'], 'pages:>0');
+        expect(query['sort'], 'popular-today');
+        return (
+          status: 200,
+          body: '{"result":[{"id":700004,"english_title":"Hot Today","japanese_title":"","thumbnail":"galleries/444/thumb.webp","tag_ids":[]}],"num_pages":5}',
+        );
+      }
+      if (path == '/api/v2/galleries/700001') {
+        return (
+          status: 200,
+          body: '{"id":700001,"title":{"english":"Pop One","japanese":"人気一","pretty":"Pop One"},"cover":{"path":"galleries/111/cover.jpg"},"upload_date":1733011200,"num_pages":2,"tags":[{"id":1,"type":"artist","name":"kuro"},{"id":2,"type":"language","name":"chinese"},{"id":3,"type":"category","name":"doujinshi"}],"pages":[{"number":1,"path":"galleries/111/1.webp","thumbnail":"galleries/111/1t.jpg"},{"number":2,"path":"galleries/111/2.png","thumbnail":"galleries/111/2t.jpg"}]}',
+        );
+      }
+      if (path == '/api/v2/galleries/700001/related') {
+        return (
+          status: 200,
+          body: '{"result":[{"id":700099,"english_title":"Rel 99","japanese_title":"","thumbnail":"galleries/999/thumb.webp","tag_ids":[]}]}',
+        );
+      }
+      if (path == '/api/v2/galleries/700001/comments') {
+        return (
+          status: 200,
+          body: '{"result":[{"id":88,"poster":{"username":"alice","avatar_url":"avatars/alice.png"},"body":"Nice v2!","post_date":1733011200}]}',
+        );
+      }
+      return (status: 404, body: '{}');
+    });
+
+    final source = buildNhentaiSource(network: NhentaiNetwork(dio: dio));
+    final home = await source.loadHomeSections!();
+    expect(home.error, isFalse);
+    expect(home.data, hasLength(2));
+    expect(home.data.first.comics.single.cover, 'https://t1.nhentai.net/galleries/111/thumb.webp');
+
+    final cat = await source.loadSourceContent!(
+      const SourceContentQuery(categoryKey: '/language/chinese', param: '/language/chinese'),
+    );
+    expect(cat.error, isFalse);
+    expect(cat.data.maxPage, 15);
+    expect(cat.data.comics.single.id, '700003');
+
+    final hot = await source.loadSourceContent!(
+      const SourceContentQuery(categoryKey: '/search/?q=&sort=popular-today', param: '/search/?q=&sort=popular-today'),
+    );
+    expect(hot.error, isFalse);
+    expect(hot.data.comics.single.id, '700004');
+
+    final info = await source.loadComicInfo!('700001');
+    expect(info.error, isFalse);
+    expect(info.data.cover, 'https://t1.nhentai.net/galleries/111/cover.jpg');
+    expect(info.data.authors, <String>['kuro']);
+    expect(info.data.suggestions!.single.id, '700099');
+
+    final pages = await source.loadComicPages!('700001', '1');
+    expect(pages.error, isFalse);
+    expect(pages.data, <String>[
+      'https://i1.nhentai.net/galleries/111/1.webp',
+      'https://i1.nhentai.net/galleries/111/2.png',
+    ]);
+
+    final imgCfg = source.getImageLoadingConfig!(pages.data.first, '700001', '1');
+    expect(imgCfg['cacheKey'], 'nh_img|/galleries/111/1.webp');
+    expect(imgCfg['fallbackUrls'], <String>['https://i2.nhentai.net/galleries/111/1.webp']);
+
+    final comments = await source.commentsLoader!('700001', null, 1, null);
+    expect(comments.error, isFalse);
+    expect(comments.data.comments.single.userName, 'alice');
+  });
 }

@@ -35,6 +35,7 @@ import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/empty_state.dart';
 import '../common/widgets/loading_grid.dart';
+import '../detail/detail_navigation.dart';
 
 String? directJmComicId(String input) {
   return RegExp(
@@ -472,7 +473,7 @@ class _SearchPageState extends State<SearchPage> {
     final loggedIn = await ensureSourceLoggedIn(context, sk);
     if (!loggedIn) return;
     if (!mounted) return;
-    context.push('/detail/$sk/${item.id}');
+    context.push(detailComicRoute(sourceKey: sk, comicId: item.id));
   }
 }
 

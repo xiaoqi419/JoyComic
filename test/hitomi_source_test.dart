@@ -153,7 +153,7 @@ switch (g) {
 
     expect(
       url1,
-      'https://w2.gold-usergeneratedcontent.net/webp/1733200000/2768/$_sampleHashA.webp',
+      'https://w2.gold-usergeneratedcontent.net/1733200000/2768/$_sampleHashA.webp',
     );
     expect(
       url2,
@@ -195,5 +195,38 @@ switch (g) {
     expect(pages.error, isFalse);
     expect(pages.data, hasLength(2));
     expect(pages.data.first, startsWith('https://w2.gold-usergeneratedcontent.net/'));
+  });
+
+  test('HitomiGgResolver handles modern hasavif-only galleries and format fallbacks', () {
+    final resolver = HitomiGgResolver.parse('''
+var o = 1;
+switch (g) {
+  case 2768:
+    o = 0; break;
+}
+b: '1796630402/'
+''');
+    const avifOnly = HitomiFile(
+      name: '01.jpg',
+      hash: _sampleHashA,
+      hasWebp: false,
+      hasAvif: true,
+      width: 1280,
+      height: 1800,
+    );
+    final url = resolver.urlFromHash(avifOnly, hitomiDefaultBaseDomain);
+    expect(
+      url,
+      'https://a1.gold-usergeneratedcontent.net/1796630402/2768/$_sampleHashA.avif',
+    );
+
+    final src = buildHitomiSource();
+    final cfg = src.getImageLoadingConfig!(url, '4385733', '1');
+    expect(
+      cfg['fallbackUrls'],
+      <String>[
+        'https://w1.gold-usergeneratedcontent.net/1796630402/2768/$_sampleHashA.webp',
+      ],
+    );
   });
 }

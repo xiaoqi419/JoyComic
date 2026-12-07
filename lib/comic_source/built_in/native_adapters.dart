@@ -308,12 +308,13 @@ class EhSourceAdapter extends ComicSourceAdapter {
   List<SourceEndpointCandidate> get endpointCandidates =>
       <SourceEndpointCandidate>[
         for (final domain in ehBuiltInDomains)
-          SourceEndpointCandidate(
-            url: domain,
-            label: Uri.tryParse(domain)?.host ?? domain,
-            kind: EndpointKind.api,
-            probePath: '/popular',
-          ),
+          if (domain != exHentaiBaseUrl || EhNetwork.instance.hasAuthCookies)
+            SourceEndpointCandidate(
+              url: domain,
+              label: Uri.tryParse(domain)?.host ?? domain,
+              kind: EndpointKind.api,
+              probePath: '/popular',
+            ),
       ];
 
   @override
@@ -324,6 +325,9 @@ class EhSourceAdapter extends ComicSourceAdapter {
   }) {
     final cleanApi = (apiUrl ?? '').trim();
     if (cleanApi.isEmpty) return;
+    if (cleanApi.contains('exhentai.org') && !EhNetwork.instance.hasAuthCookies) {
+      return;
+    }
     EhNetwork.instance.setBaseUrl(cleanApi);
     source.data['apiBaseUrl'] = EhNetwork.instance.baseUrl;
     source.saveData();
@@ -360,7 +364,7 @@ class NhentaiSourceAdapter extends ComicSourceAdapter {
             url: domain,
             label: Uri.tryParse(domain)?.host ?? domain,
             kind: EndpointKind.api,
-            probePath: '/',
+            probePath: '/api/v2/galleries/popular',
           ),
       ];
 

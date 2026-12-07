@@ -12,6 +12,7 @@ import '../../theme/app_safe_area.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/source_login_prompt.dart';
+import '../detail/detail_navigation.dart';
 
 class RankingPage extends StatefulWidget {
   const RankingPage({super.key, this.initialTab = 0, this.sources});
@@ -250,7 +251,10 @@ class _RankingPageState extends State<RankingPage>
                     bottomContentInset(context),
                   ),
                   onItemTap: (item) => context.push(
-                    '/detail/${item.sourceKey ?? 'jm'}/${item.id}',
+                    detailComicRoute(
+                      sourceKey: item.sourceKey ?? 'jm',
+                      comicId: item.id,
+                    ),
                   ),
                 ),
         ),

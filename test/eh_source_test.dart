@@ -4,11 +4,15 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/comic_source/built_in/eh.dart';
+import 'package:joycomic/comic_source/built_in/native_adapters.dart';
 import 'package:joycomic/comic_source/comic_source.dart';
 import 'package:joycomic/foundation/source_credential_store.dart';
 import 'package:joycomic/network/eh/eh_network.dart';
 import 'package:joycomic/network/eh/eh_parsing.dart';
+import 'package:joycomic/network/res.dart';
 import 'package:joycomic/views/common/source_content_models.dart';
+import 'package:joycomic/views/detail/detail_navigation.dart';
+import 'package:joycomic/views/detail/detail_view_model.dart';
 
 class _InMemorySecretStore implements SecretKeyValueStore {
   final Map<String, String> _values = <String, String>{};
@@ -290,4 +294,62 @@ void main() {
       expect(network.hasAuthCookies, isFalse);
     },
   );
+
+  test('EhSourceAdapter hides exhentai without cookies and detailComicRoute encodes slashes', () {
+    EhNetwork.instance.logout();
+    const adapter = EhSourceAdapter();
+    expect(
+      adapter.endpointCandidates.map((e) => e.url),
+      <String>['https://e-hentai.org'],
+    );
+    final eh = buildEhSource();
+    adapter.applyFastestEndpoints(eh, apiUrl: 'https://exhentai.org');
+    expect(EhNetwork.instance.baseUrl, 'https://e-hentai.org');
+
+    expect(
+      detailComicRoute(sourceKey: 'eh', comicId: '4384105/dcb0f714da'),
+      '/detail/eh/4384105%2Fdcb0f714da',
+    );
+    expect(eh.supportsChapterThumbnailFallback, isFalse);
+  });
+
+  test('DetailViewModel skips multi-page scraping for chapter thumbs when fallback disabled', () async {
+    var pageCalls = 0;
+    const ch1 = ComicChapter(id: '1', title: '第 1 组', order: 1);
+    const ch2 = ComicChapter(id: '2', title: '第 2 组', order: 2);
+    final source = ComicSource.named(
+      name: 'EH Mock',
+      key: 'eh-thumb-guard',
+      filePath: 'test',
+      supportsChapterThumbnailFallback: false,
+      loadComicInfo: (_) async => Res<ComicInfoData>(
+        ComicInfoData.snapshot(
+          title: 'EH Test',
+          subTitle: 'Uploader',
+          cover: 'https://ehgt.org/w/cover.webp',
+          description: 'desc',
+          tags: const <String, List<String>>{},
+          chapters: const <String, String>{'1': '第 1 组', '2': '第 2 组'},
+          thumbnails: const <String>['https://ehgt.org/m/sprite.webp'],
+          sourceKey: 'eh-thumb-guard',
+          comicId: '100/abc',
+          chapterList: const <ComicChapter>[ch1, ch2],
+        ),
+      ),
+      loadComicPages: (_, __) async {
+        pageCalls++;
+        return const Res<List<String>>(<String>['https://hath.network/1.webp']);
+      },
+    );
+    ComicSource.sources.add(source);
+    addTearDown(() => ComicSource.sources.remove(source));
+
+    final vm = DetailViewModel(sourceKey: source.key, comicId: '100/abc');
+    addTearDown(vm.dispose);
+    await vm.load();
+
+    final desc2 = await vm.loadChapterThumbnailDescriptor(ch2);
+    expect(pageCalls, 0);
+    expect(desc2?.url, 'https://ehgt.org/w/cover.webp');
+  });
 }

@@ -338,20 +338,26 @@ List<String> parseNhentaiReaderImages(String html) {
   return const <String>[];
 }
 
-/// Parses comments from `/api/gallery/{id}/comments` JSON array.
+/// Parses comments from `/api/gallery/{id}/comments` (v1 array) or
+/// `/api/v2/galleries/{id}/comments` (`{"result": [...]}`).
 List<NhentaiComment> parseNhentaiCommentsJson(String jsonBody) {
   final decoded = jsonDecode(jsonBody);
-  if (decoded is! List) return const <NhentaiComment>[];
+  final List<dynamic>? rawList = decoded is List
+      ? decoded
+      : (decoded is Map && decoded['result'] is List
+            ? decoded['result'] as List<dynamic>
+            : null);
+  if (rawList == null) return const <NhentaiComment>[];
   final comments = <NhentaiComment>[];
-  for (final item in decoded) {
+  for (final item in rawList) {
     if (item is! Map) continue;
     final poster = item['poster'] as Map?;
     final avatarPath = (poster?['avatar_url'] ?? '').toString().trim();
     final avatarUrl = avatarPath.isEmpty
         ? ''
         : (avatarPath.startsWith('http')
-            ? avatarPath
-            : 'https://i3.nhentai.net/${avatarPath.startsWith('/') ? avatarPath.substring(1) : avatarPath}');
+              ? avatarPath
+              : 'https://i3.nhentai.net/${avatarPath.startsWith('/') ? avatarPath.substring(1) : avatarPath}');
     comments.add(
       NhentaiComment(
         id: (item['id'] ?? '').toString(),
@@ -363,4 +369,184 @@ List<NhentaiComment> parseNhentaiCommentsJson(String jsonBody) {
     );
   }
   return comments;
+}
+
+String _joinNhentaiCdn(String baseUrl, String rawPath) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return '';
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('//')) return 'https:$trimmed';
+  final cleanBase = baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+  final cleanPath = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;
+  return '$cleanBase/$cleanPath';
+}
+
+String _languageFromTagIds(List<dynamic>? rawIds) {
+  if (rawIds == null) return '';
+  final ids = rawIds.map((e) => e.toString()).toSet();
+  if (ids.contains('29963')) return '中文';
+  if (ids.contains('6346')) return '日本語';
+  if (ids.contains('12227')) return 'English';
+  return '';
+}
+
+NhentaiComicBrief? parseNhentaiV2Brief(
+  Map<String, dynamic> item, {
+  String thumbBaseUrl = 'https://t1.nhentai.net',
+}) {
+  final id = (item['id'] ?? '').toString().trim();
+  if (id.isEmpty) return null;
+  final eng = (item['english_title'] ?? '').toString().trim();
+  final jpn = (item['japanese_title'] ?? '').toString().trim();
+  final title = eng.isNotEmpty ? eng : (jpn.isNotEmpty ? jpn : 'Gallery #$id');
+  final cover = _joinNhentaiCdn(
+    thumbBaseUrl,
+    (item['thumbnail'] ?? '').toString(),
+  );
+  final language = _languageFromTagIds(item['tag_ids'] as List<dynamic>?);
+  return NhentaiComicBrief(
+    id: id,
+    title: title,
+    cover: cover,
+    tags: <String>[if (language.isNotEmpty) language],
+    language: language,
+  );
+}
+
+List<NhentaiComicBrief> parseNhentaiV2BriefList(
+  List<dynamic> items, {
+  String thumbBaseUrl = 'https://t1.nhentai.net',
+}) {
+  final results = <NhentaiComicBrief>[];
+  for (final raw in items) {
+    if (raw is! Map) continue;
+    final brief = parseNhentaiV2Brief(
+      Map<String, dynamic>.from(raw),
+      thumbBaseUrl: thumbBaseUrl,
+    );
+    if (brief != null) results.add(brief);
+  }
+  return results;
+}
+
+({List<NhentaiComicBrief> comics, int maxPage}) parseNhentaiV2PaginatedList(
+  Map<String, dynamic> payload, {
+  String thumbBaseUrl = 'https://t1.nhentai.net',
+}) {
+  final rawList = payload['result'] as List<dynamic>? ?? const <dynamic>[];
+  final comics = parseNhentaiV2BriefList(rawList, thumbBaseUrl: thumbBaseUrl);
+  final numPages = (payload['num_pages'] as num?)?.toInt() ?? 1;
+  return (comics: comics, maxPage: numPages < 1 ? 1 : numPages);
+}
+
+String _v2TagNamespace(String rawType) {
+  switch (rawType.trim().toLowerCase()) {
+    case 'artist':
+      return 'Artists';
+    case 'language':
+      return 'Languages';
+    case 'category':
+      return 'Categories';
+    case 'tag':
+      return 'Tags';
+    case 'parody':
+      return 'Parodies';
+    case 'character':
+      return 'Characters';
+    case 'group':
+      return 'Groups';
+    default:
+      if (rawType.isEmpty) return 'Tags';
+      return '${rawType[0].toUpperCase()}${rawType.substring(1)}s';
+  }
+}
+
+/// Parses a gallery detail response from `/api/v2/galleries/{id}`.
+({NhentaiComicDetail detail, List<String> pageUrls}) parseNhentaiV2Detail(
+  Map<String, dynamic> payload, {
+  required String fallbackId,
+  List<NhentaiComicBrief> recommendations = const <NhentaiComicBrief>[],
+  String thumbBaseUrl = 'https://t1.nhentai.net',
+  String imageBaseUrl = 'https://i1.nhentai.net',
+}) {
+  final rawId = (payload['id'] ?? '').toString().trim();
+  final id = rawId.isNotEmpty ? rawId : normalizeNhentaiId(fallbackId);
+
+  final titleObj = payload['title'];
+  var title = 'Gallery #$id';
+  String? subTitle;
+  if (titleObj is Map) {
+    final eng = (titleObj['english'] ?? '').toString().trim();
+    final pretty = (titleObj['pretty'] ?? '').toString().trim();
+    final jpn = (titleObj['japanese'] ?? '').toString().trim();
+    title = eng.isNotEmpty
+        ? eng
+        : (pretty.isNotEmpty ? pretty : (jpn.isNotEmpty ? jpn : title));
+    if (jpn.isNotEmpty && jpn != title) {
+      subTitle = jpn;
+    }
+  }
+
+  final coverObj = payload['cover'];
+  final coverPath = coverObj is Map ? (coverObj['path'] ?? '').toString() : '';
+  final cover = _joinNhentaiCdn(thumbBaseUrl, coverPath);
+
+  final tags = <String, List<String>>{};
+  final rawTags = payload['tags'];
+  if (rawTags is List) {
+    for (final item in rawTags) {
+      if (item is! Map) continue;
+      final name = (item['name'] ?? '').toString().trim();
+      final type = (item['type'] ?? '').toString().trim();
+      if (name.isEmpty) continue;
+      final ns = _v2TagNamespace(type);
+      tags.putIfAbsent(ns, () => <String>[]).add(name);
+    }
+  }
+
+  final uploadDate = (payload['upload_date'] as num?)?.toInt();
+  if (uploadDate != null && uploadDate > 0) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(uploadDate * 1000).toLocal();
+    final formatted =
+        '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+    tags['时间'] = <String>[formatted];
+  }
+
+  final thumbnails = <String>[];
+  final pageUrls = <String>[];
+  final rawPages = payload['pages'];
+  if (rawPages is List) {
+    for (final p in rawPages) {
+      if (p is! Map) continue;
+      final fullPath = (p['path'] ?? '').toString();
+      final thumbPath = (p['thumbnail'] ?? '').toString();
+      final fullUrl = _joinNhentaiCdn(imageBaseUrl, fullPath);
+      final thumbUrl = _joinNhentaiCdn(thumbBaseUrl, thumbPath);
+      if (fullUrl.isNotEmpty) pageUrls.add(fullUrl);
+      if (thumbUrl.isNotEmpty) thumbnails.add(thumbUrl);
+    }
+  }
+
+  final numPages = (payload['num_pages'] as num?)?.toInt() ?? pageUrls.length;
+  final pageCount = numPages > 0 ? numPages : pageUrls.length;
+  if (pageCount > 0) {
+    tags.putIfAbsent('Pages', () => <String>['$pageCount']);
+  }
+
+  final detail = NhentaiComicDetail(
+    id: id,
+    title: title,
+    subTitle: subTitle,
+    cover: cover,
+    tags: tags,
+    thumbnails: thumbnails,
+    recommendations: recommendations,
+    isFavorite: payload['is_favorited'] == true,
+    pageCount: pageCount,
+  );
+  return (detail: detail, pageUrls: pageUrls);
 }

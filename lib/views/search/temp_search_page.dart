@@ -17,6 +17,7 @@ import '../../network/base_comic.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../common/widgets/comic_card.dart';
+import '../detail/detail_navigation.dart';
 
 class TempSearchPage extends StatefulWidget {
   const TempSearchPage({super.key, required this.sourceKey});
@@ -191,7 +192,9 @@ class _TempSearchPageState extends State<TempSearchPage> {
           subtitle: b.subTitle,
           width: cellWidth,
           headers: headers,
-          onTap: () => context.push('/detail/${widget.sourceKey}/${b.id}'),
+          onTap: () => context.push(
+            detailComicRoute(sourceKey: widget.sourceKey, comicId: b.id),
+          ),
         );
       },
     );

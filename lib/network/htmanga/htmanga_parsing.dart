@@ -147,11 +147,11 @@ HtComicInfo parseHtComicInfo(String html, String id, String baseUrl) {
   final title = _collapseWhitespace(
     document.querySelector('div.userwrap > h2')?.text ?? '未命名漫画 #$id',
   );
+  final thumbImg =
+      document.querySelector('div.userwrap > div.asTB > div.asTBcell.uwthumb > img') ??
+      document.querySelector('div.uwthumb img');
   final rawCover =
-      document
-          .querySelector('div.userwrap > div.asTB > div.asTBcell.uwthumb > img')
-          ?.attributes['src'] ??
-      '';
+      thumbImg?.attributes['src'] ?? thumbImg?.attributes['data-original'] ?? '';
   final cover = normalizeHtUrl(rawCover, baseUrl);
 
   final labels = document.querySelectorAll('div.asTBcell.uwconn > label');
@@ -186,7 +186,10 @@ HtComicInfo parseHtComicInfo(String html, String id, String baseUrl) {
 
   final photos = <String>[
     for (final img in document.querySelectorAll('div.pic_box.tb > a > img'))
-      normalizeHtUrl(img.attributes['src'] ?? '', baseUrl),
+      normalizeHtUrl(
+        img.attributes['src'] ?? img.attributes['data-original'] ?? '',
+        baseUrl,
+      ),
   ]..removeWhere((e) => e.isEmpty);
 
   return HtComicInfo(
@@ -203,20 +206,65 @@ HtComicInfo parseHtComicInfo(String html, String id, String baseUrl) {
 }
 
 List<String> parseHtGalleryImages(String html) {
-  final matches = RegExp(r'(?<=//)[\w./\[\]()-]+').allMatches(html);
   final result = <String>[];
   final seen = <String>{};
+
+  final fastHostMatch = RegExp(
+    r'''fast_img_host\s*=\s*\\?["']([^"'\\]*)\\?["']''',
+  ).firstMatch(html);
+  final fastHost = (fastHostMatch?.group(1) ?? '').trim();
+
+  String normalizeGalleryUrl(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return '';
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      return value;
+    }
+    if (value.startsWith('//')) {
+      return 'https:$value';
+    }
+    if (fastHost.isNotEmpty) {
+      final cleanHost = fastHost.endsWith('/')
+          ? fastHost.substring(0, fastHost.length - 1)
+          : fastHost;
+      final joined = value.startsWith('/')
+          ? '$cleanHost$value'
+          : '$cleanHost/$value';
+      return joined.startsWith('//') ? 'https:$joined' : joined;
+    }
+    return '';
+  }
+
+  bool isNonImageAsset(String url) {
+    final pathOnly = url.split('?').first.toLowerCase();
+    return pathOnly.endsWith('.js') ||
+        pathOnly.endsWith('.css') ||
+        pathOnly.endsWith('.html') ||
+        pathOnly.endsWith('.ico');
+  }
+
+  final imgListMatches = RegExp(
+    r'''fast_img_host\s*\+\s*\\?["']([^"'\\]+)\\?["']''',
+  ).allMatches(html);
+  for (final match in imgListMatches) {
+    final normalized = normalizeGalleryUrl(match.group(1) ?? '');
+    if (normalized.isEmpty || isNonImageAsset(normalized)) continue;
+    if (seen.add(normalized)) {
+      result.add(normalized);
+    }
+  }
+  if (result.isNotEmpty) {
+    return result;
+  }
+
+  final matches = RegExp(
+    r'(?<=//)[\w./\[\]()-]+(?:\?[\w=&.%~+-]+)?',
+  ).allMatches(html);
   for (final match in matches) {
     final path = match.group(0);
     if (path == null || path.isEmpty) continue;
-    final lower = path.toLowerCase();
-    if (lower.endsWith('.js') ||
-        lower.endsWith('.css') ||
-        lower.endsWith('.html') ||
-        lower.endsWith('.ico')) {
-      continue;
-    }
     final url = 'https://$path';
+    if (isNonImageAsset(url)) continue;
     if (seen.add(url)) {
       result.add(url);
     }

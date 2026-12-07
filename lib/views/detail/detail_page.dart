@@ -530,7 +530,10 @@ class _ContentState extends State<_Content> {
                           })
                         : null,
                     onSelect: (item) => context.push(
-                      '/detail/${item.sourceKey ?? vm.sourceKey}/${item.id}',
+                      detailComicRoute(
+                        sourceKey: item.sourceKey ?? vm.sourceKey,
+                        comicId: item.id,
+                      ),
                     ),
                   ),
                 ],
