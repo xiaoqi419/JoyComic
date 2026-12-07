@@ -47,6 +47,19 @@ final List<SourceCategory> _nhentaiCategories = <SourceCategory>[
   ),
 ];
 
+String _normalizeNhentaiCategoryParam(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.startsWith('/')) return trimmed;
+  final slug = trimmed.toLowerCase().replaceAll(' ', '-');
+  if (slug == 'chinese' ||
+      slug == 'japanese' ||
+      slug == 'english' ||
+      slug == 'translated') {
+    return '/language/$slug';
+  }
+  return '/category/$slug';
+}
+
 String _formatUnixSeconds(int timestamp) {
   if (timestamp <= 0) return '';
   final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000).toLocal();
@@ -144,7 +157,8 @@ ComicSource buildNhentaiSource({
     },
     loadSourceCategories: () async => Res(_nhentaiCategories),
     loadSourceContent: (query) async {
-      final param = query.param ?? query.categoryKey;
+      final raw = (query.param ?? query.categoryKey).trim();
+      final param = _normalizeNhentaiCategoryParam(raw);
       if (param.startsWith('/search/')) {
         final uri = Uri.parse(param);
         final sortParam = uri.queryParameters['sort'];

@@ -136,7 +136,10 @@ ComicSource buildEhSource({
     },
     loadSourceCategories: () async => Res(_ehCategories),
     loadSourceContent: (query) async {
-      final path = query.param ?? query.categoryKey;
+      final raw = (query.param ?? query.categoryKey).trim();
+      final path = raw.startsWith('/')
+          ? raw
+          : '/${raw.toLowerCase().replaceAll(' ', '')}';
       final res = await client.getCategoryGalleries(path, query.page);
       if (res.error) return Res.fromErrorRes(res);
       return Res(

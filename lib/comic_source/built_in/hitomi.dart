@@ -103,7 +103,10 @@ ComicSource buildHitomiSource({HitomiNetwork? network}) {
     },
     loadSourceCategories: () async => Res(_hitomiCategories),
     loadSourceContent: (query) async {
-      final path = query.param ?? query.categoryKey;
+      final raw = (query.param ?? query.categoryKey).trim();
+      final path = raw.endsWith('.nozomi') || raw.contains('/')
+          ? raw
+          : 'type/${raw.toLowerCase().replaceAll(' ', '')}-all.nozomi';
       final res = await client.fetchNozomiPage(path, page: query.page);
       if (res.error) return Res.fromErrorRes(res);
       return Res(

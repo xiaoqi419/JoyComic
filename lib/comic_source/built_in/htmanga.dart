@@ -117,8 +117,22 @@ ComicSource buildHtmangaSource({
     },
     loadSourceCategories: () async => Res(_htmangaCategories),
     loadSourceContent: (query) async {
-      final path = query.param ?? query.categoryKey;
-      final res = await client.getComicList(path, query.page);
+      final raw = (query.param ?? query.categoryKey).trim();
+      if (!raw.startsWith('/') && !raw.startsWith('http') && !raw.contains('.html')) {
+        final matched = _matchHtmangaCategoryPath(raw);
+        final res = matched != null
+            ? await client.getComicList(matched, query.page)
+            : await client.search(raw, query.page);
+        if (res.error) return Res.fromErrorRes(res);
+        return Res(
+          SourceContentPage(
+            query: query,
+            comics: List<BaseComic>.from(res.data),
+            maxPage: res.subData is int ? res.subData as int : null,
+          ),
+        );
+      }
+      final res = await client.getComicList(raw, query.page);
       if (res.error) return Res.fromErrorRes(res);
       return Res(
         SourceContentPage(
@@ -180,6 +194,25 @@ ComicSource buildHtmangaSource({
     },
   );
   return source;
+}
+
+String? _matchHtmangaCategoryPath(String label) {
+  final text = label.trim();
+  if (text.isEmpty) return null;
+  final isCn = text.contains('汉化') || text.contains('漢化');
+  if (text.contains('同人')) {
+    return isCn ? '/albums-index-cate-1.html' : '/albums-index-cate-5.html';
+  }
+  if (text.contains('单行') || text.contains('單行')) {
+    return isCn ? '/albums-index-cate-9.html' : '/albums-index-cate-6.html';
+  }
+  if (text.contains('杂志') || text.contains('雜誌') || text.contains('短篇')) {
+    return '/albums-index-cate-7.html';
+  }
+  if (text.contains('韩漫') || text.contains('韓漫')) {
+    return '/albums-index-cate-19.html';
+  }
+  return null;
 }
 
 String _htImageCacheKey(String imageKey, {String? comicId}) {
