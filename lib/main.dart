@@ -103,8 +103,10 @@ final appRouter = GoRouter(
     GoRoute(path: '/', builder: (context, state) => const MainScaffold()),
     GoRoute(
       path: '/search',
-      builder: (context, state) =>
-          SearchPage(initialQuery: state.uri.queryParameters['q']),
+      builder: (context, state) => SearchPage(
+        sourceKey: state.uri.queryParameters['source'] ?? 'jm',
+        initialQuery: state.uri.queryParameters['q'],
+      ),
     ),
     GoRoute(
       path: '/search/:sourceKey',

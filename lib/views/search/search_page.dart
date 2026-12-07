@@ -15,6 +15,8 @@
 /// - 当前已集成真实数据。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
@@ -42,9 +44,9 @@ String? directJmComicId(String input) {
 }
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.sourceKey = 'all', this.initialQuery});
+  const SearchPage({super.key, this.sourceKey = 'jm', this.initialQuery});
 
-  /// 'all' = 全部源并行；否则单源搜索。
+  /// 'all' = 全部源并行；否则单源搜索（默认禁漫 `jm`）。
   final String sourceKey;
   final String? initialQuery;
 
@@ -66,8 +68,8 @@ class _SearchPageState extends State<SearchPage> {
   /// 是否还有更多结果。
   bool _hasMore = true;
 
-  /// 源筛选：null=全部, 'jm'=禁漫, 'picacg'=哔咔。
-  String? _filterSource;
+  /// 当前选中的搜索源（'all' 表示全部源，否则为具体 sourceKey，默认跟随 widget.sourceKey / 'jm'）。
+  late String _selectedSourceKey = widget.sourceKey;
 
   @override
   void initState() {
@@ -93,9 +95,29 @@ class _SearchPageState extends State<SearchPage> {
 
   // ============================ 搜索逻辑 ============================
 
+  List<({String key, String label})> get _sourceOptions {
+    final searchable = ComicSource.sources
+        .where((s) => s.searchPageData?.loadPage != null)
+        .toList(growable: false);
+    if (searchable.isEmpty) {
+      return const <({String key, String label})>[
+        (key: 'jm', label: '禁漫'),
+        (key: 'all', label: '全部'),
+      ];
+    }
+    final ordered = <({String key, String label})>[
+      for (final s in searchable)
+        if (s.key == 'jm') (key: s.key, label: s.name),
+      for (final s in searchable)
+        if (s.key != 'jm') (key: s.key, label: s.name),
+      (key: 'all', label: '全部'),
+    ];
+    return ordered;
+  }
+
   /// 选择要搜索的源。
   List<ComicSource> get _targetSources {
-    final filter = _filterSource ?? widget.sourceKey;
+    final filter = _selectedSourceKey;
     if (filter == 'all') {
       return ComicSource.sources
           .where((s) => s.searchPageData?.loadPage != null)
@@ -106,7 +128,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   bool get _allowsDirectJm {
-    final filter = _filterSource ?? widget.sourceKey;
+    final filter = _selectedSourceKey;
     return filter == 'jm' ||
         (filter == 'all' && ComicSource.find('jm') != null);
   }
@@ -128,7 +150,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     final resolved = resolveComicLinkOrId(
       raw,
-      preferredSourceKey: _filterSource ?? widget.sourceKey,
+      preferredSourceKey: _selectedSourceKey,
     );
     if (resolved != null) {
       context.push(
@@ -143,7 +165,7 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _doSearch(String kw) async {
     final normalized = kw.trim();
     if (normalized.isEmpty) return;
-    final activeFilter = _filterSource ?? widget.sourceKey;
+    final activeFilter = _selectedSourceKey;
     final resolved = resolveComicLinkOrId(
       normalized,
       preferredSourceKey: activeFilter,
@@ -180,31 +202,39 @@ class _SearchPageState extends State<SearchPage> {
     // 保存搜索历史
     _saveHistory(normalized);
 
-    final futures = sources.map((s) async {
-      final res = await s.searchPageData!.loadPage!(normalized, 1, const []);
-      if (res.error) return <ComicGridItem>[];
-      final items = res.data.map(
-        (b) => ComicGridItem(
-          id: b.id,
-          title: b.title,
-          coverUrl: b.cover,
-          subtitle: b.subTitle,
-          sourceKey: s.key,
-        ),
-      );
-      return items.toList();
-    });
+    try {
+      final futures = sources.map((s) async {
+        final res = await s.searchPageData!.loadPage!(normalized, 1, const []);
+        if (res.error) return <ComicGridItem>[];
+        final items = res.data.map(
+          (b) => ComicGridItem(
+            id: b.id,
+            title: b.title,
+            coverUrl: b.cover,
+            subtitle: b.subTitle,
+            sourceKey: s.key,
+          ),
+        );
+        return items.toList();
+      });
 
-    final results = await Future.wait(futures);
-    if (!mounted) return;
-    final merged = results.expand((e) => e).toList();
-    Log.i('Search', 'keyword="$normalized" → ${merged.length} results');
-    setState(() {
-      _loading = false;
-      _results = merged;
-      _hasMore = merged.length >= 20;
-      if (merged.isEmpty) _hasMore = false;
-    });
+      final results = await Future.wait(futures);
+      if (!mounted) return;
+      final merged = results.expand((e) => e).toList();
+      Log.i('Search', 'keyword="$normalized" → ${merged.length} results');
+      setState(() {
+        _loading = false;
+        _results = merged;
+        _hasMore = merged.length >= 20;
+        if (merged.isEmpty) _hasMore = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '搜索失败：$error';
+      });
+    }
   }
 
   /// 加载更多（分页）。
@@ -246,50 +276,105 @@ class _SearchPageState extends State<SearchPage> {
   final _historyHelper = SearchHistoryHelper();
 
   void _saveHistory(String kw) {
-    _historyHelper.addKeyword(kw);
+    try {
+      _historyHelper.addKeyword(kw);
+    } catch (_) {
+      // Headless widget tests may run SearchPage without initializing JoyDatabase.
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
     return Scaffold(
       backgroundColor: context.pageBackground,
-      appBar: AppBar(
-        backgroundColor: context.pageBackground,
-        titleSpacing: 0,
-        title: _SearchField(
-          controller: _controller,
-          focus: _focus,
-          onSubmitted: _doSearch,
-          onClear: () {
-            _controller.clear();
-            setState(() {
-              _searched = false;
-              _results = const [];
-            });
-          },
-        ),
-        actions: [
-          IconButton(
-            key: const Key('search-clipboard-button'),
-            tooltip: '识别剪贴板编号/链接直达',
-            icon: const Icon(Icons.content_paste_go_rounded, size: 20),
-            onPressed: _openFromClipboard,
-          ),
-          TextButton(
-            onPressed: () => _doSearch(_controller.text),
-            child: Text(
-              '搜索',
-              style: TextStyle(color: context.colorScheme.primary),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xs,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    tooltip: '返回',
+                  ),
+                  Expanded(
+                    child: _SearchField(
+                      controller: _controller,
+                      focus: _focus,
+                      onSubmitted: _doSearch,
+                      onClear: () {
+                        _controller.clear();
+                        setState(() {
+                          _searched = false;
+                          _results = const [];
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const Key('search-clipboard-button'),
+                    tooltip: '识别剪贴板编号/链接直达',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.content_paste_go_rounded, size: 19),
+                    onPressed: _openFromClipboard,
+                  ),
+                  const SizedBox(width: 2),
+                  InkWell(
+                    onTap: () => _doSearch(_controller.text),
+                    borderRadius: AppRadius.pill(36),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        borderRadius: AppRadius.pill(36),
+                      ),
+                      child: Text(
+                        '搜索',
+                        style: AppTypography.meta(context).copyWith(
+                          color: scheme.onPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+            _SourceFilterBar(
+              options: _sourceOptions,
+              current: _selectedSourceKey,
+              onChanged: _onSourceSelected,
+            ),
+            Expanded(child: _buildBodyContent()),
+          ],
+        ),
       ),
-      body: _buildBody(),
     );
   }
 
-  Widget _buildBody() {
-    if (_loading && !_searched) {
+  void _onSourceSelected(String nextSourceKey) {
+    if (_selectedSourceKey == nextSourceKey) return;
+    setState(() => _selectedSourceKey = nextSourceKey);
+    if (_searched && _controller.text.trim().isNotEmpty) {
+      unawaited(_doSearch(_controller.text));
+    }
+  }
+
+  Widget _buildBodyContent() {
+    if (_loading) {
       return const Center(
         child: SizedBox(
           width: 300,
@@ -306,36 +391,25 @@ class _SearchPageState extends State<SearchPage> {
         return const EmptyState(
           icon: Icons.search_off_rounded,
           title: '未找到相关漫画',
-          subtitle: '换个关键词试试',
+          subtitle: '切换上方漫画源或换个关键词试试',
         );
       }
-      return Column(
-        children: [
-          _SourceFilterBar(
-            current: _filterSource,
-            onChanged: (s) {
-              setState(() => _filterSource = s);
-            },
-          ),
-          Expanded(
-            child: ComicGrid(
-              items: _filterSource == null
-                  ? _results
-                  : _results
-                        .where((i) => i.sourceKey == _filterSource)
-                        .toList(),
-              onLoadMore: _hasMore ? _loadMore : null,
-              hasMore: _hasMore,
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                bottomContentInset(context),
-              ),
-              onItemTap: (i) => _onItemTap(i),
-            ),
-          ),
-        ],
+      final visibleResults = _selectedSourceKey == 'all'
+          ? _results
+          : _results
+                .where((i) => i.sourceKey == _selectedSourceKey)
+                .toList();
+      return ComicGrid(
+        items: visibleResults,
+        onLoadMore: _hasMore ? _loadMore : null,
+        hasMore: _hasMore,
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          bottomContentInset(context),
+        ),
+        onItemTap: (i) => _onItemTap(i),
       );
     }
     final query = _controller.text.trim();
@@ -417,44 +491,62 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: AppSpacing.xs),
-      child: TextField(
-        controller: controller,
-        focusNode: focus,
-        textInputAction: TextInputAction.search,
-        onSubmitted: onSubmitted,
-        autofocus: true,
-        style: TextStyle(color: context.primaryTextColor, fontSize: 15),
-        decoration: InputDecoration(
-          hintText: '搜索漫画、作者、标签',
-          hintStyle: TextStyle(color: context.tertiaryTextColor),
-          prefixIcon: Icon(
-            Icons.search,
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: context.elevatedSurfaceColor,
+        borderRadius: AppRadius.pill(44),
+        border: Border.all(color: context.hairlineBorderColor, width: 0.6),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.search_rounded,
             color: context.tertiaryTextColor,
-            size: 20,
+            size: 18,
           ),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  icon: Icon(
-                    Icons.close,
-                    size: 18,
-                    color: context.tertiaryTextColor,
-                  ),
-                  onPressed: onClear,
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focus,
+              textInputAction: TextInputAction.search,
+              onSubmitted: onSubmitted,
+              autofocus: true,
+              style: TextStyle(color: context.primaryTextColor, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: '搜作品名、作者、标签或车号 (如 JM1494761)...',
+                hintStyle: TextStyle(
+                  color: context.tertiaryTextColor,
+                  fontSize: 13,
                 ),
-          filled: true,
-          fillColor: context.surfaceColor,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(24),
-            borderSide: BorderSide.none,
-          ),
-        ),
+          if (controller.text.isNotEmpty)
+            InkWell(
+              onTap: onClear,
+              borderRadius: AppRadius.pill(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: context.surfaceColor,
+                  borderRadius: AppRadius.pill(20),
+                ),
+                child: Text(
+                  '清除',
+                  style: AppTypography.meta(context).copyWith(
+                    fontSize: 11,
+                    color: context.secondaryTextColor,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -519,41 +611,50 @@ class _SearchHomeState extends State<_SearchHome> {
           children: [
             Text(
               '搜索历史',
-              style: TextStyle(
-                fontSize: 14,
+              style: AppTypography.meta(context).copyWith(
                 fontWeight: FontWeight.w600,
-                color: context.primaryTextColor,
-              ),
-            ),
-            const Spacer(),
-            InkWell(
-              onTap: () {
-                _historyHelper.clear();
-                setState(() => _history = const []);
-              },
-              child: Icon(
-                Icons.delete_outline_rounded,
-                size: 18,
                 color: context.tertiaryTextColor,
               ),
             ),
+            const Spacer(),
+            if (_history.isNotEmpty)
+              InkWell(
+                onTap: () {
+                  try {
+                    _historyHelper.clear();
+                  } catch (_) {}
+                  setState(() => _history = const []);
+                },
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: context.tertiaryTextColor,
+                ),
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.xs),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _history
-              .map((k) => _Chip(label: k, onTap: () => widget.onHistoryTap(k)))
-              .toList(),
-        ),
+        if (_history.isEmpty)
+          Text(
+            '暂无历史记录',
+            style: AppTypography.meta(context).copyWith(
+              color: context.tertiaryTextColor,
+            ),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _history
+                .map((k) => _Chip(label: k, onTap: () => widget.onHistoryTap(k)))
+                .toList(),
+          ),
         const SizedBox(height: AppSpacing.xl),
         Text(
-          '热门搜索',
-          style: TextStyle(
-            fontSize: 14,
+          '热门检索词 / 车号直达',
+          style: AppTypography.meta(context).copyWith(
             fontWeight: FontWeight.w600,
-            color: context.primaryTextColor,
+            color: context.tertiaryTextColor,
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -598,9 +699,9 @@ class _Chip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.borderColor),
+          color: context.elevatedSurfaceColor,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: context.hairlineBorderColor, width: 0.5),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -627,36 +728,39 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// 源筛选栏：全部 / 禁漫 / 哔咔 Tab 切换。
+/// 源筛选栏：动态展示所有支持搜索的漫画源 + 全部（默认禁漫 `jm`）。
 class _SourceFilterBar extends StatelessWidget {
-  const _SourceFilterBar({required this.current, required this.onChanged});
-  final String? current;
-  final ValueChanged<String?> onChanged;
+  const _SourceFilterBar({
+    required this.options,
+    required this.current,
+    required this.onChanged,
+  });
+
+  final List<({String key, String label})> options;
+  final String current;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          _FilterChip(
-            label: '全部',
-            active: current == null,
-            onTap: () => onChanged(null),
-          ),
-          const SizedBox(width: 8),
-          _FilterChip(
-            label: '禁漫',
-            active: current == 'jm',
-            onTap: () => onChanged('jm'),
-          ),
-          const SizedBox(width: 8),
-          _FilterChip(
-            label: '哔咔',
-            active: current == 'picacg',
-            onTap: () => onChanged('picacg'),
-          ),
-        ],
+    return SizedBox(
+      height: 48,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 6,
+        ),
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
+        itemBuilder: (context, index) {
+          final opt = options[index];
+          return _FilterChip(
+            key: ValueKey<String>('search-source-${opt.key}'),
+            label: opt.label,
+            active: current == opt.key,
+            onTap: () => onChanged(opt.key),
+          );
+        },
       ),
     );
   }
@@ -664,6 +768,7 @@ class _SourceFilterBar extends StatelessWidget {
 
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
+    super.key,
     required this.label,
     required this.active,
     required this.onTap,

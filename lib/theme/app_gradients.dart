@@ -58,4 +58,28 @@ class AppGradients {
     ],
     stops: const <double>[0, 0.35, 0.55],
   );
+
+  /// Full-bleed Home Hero poster gradient merging smoothly into [canvas].
+  static LinearGradient heroCanvasFade(AppSemanticColors colors, Color canvas) =>
+      LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[
+          colors.imageScrimClear,
+          colors.imageScrimSoft,
+          canvas,
+        ],
+        stops: const <double>[0.0, 0.52, 1.0],
+      );
+
+  /// Full-bleed Detail blurred backdrop fade into [canvas].
+  static LinearGradient detailBackdropFade(
+    AppSemanticColors colors,
+    Color canvas,
+  ) => LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[colors.imageScrimSoft, canvas],
+    stops: const <double>[0.0, 0.96],
+  );
 }

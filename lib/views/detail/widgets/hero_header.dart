@@ -7,6 +7,7 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
+import '../../../foundation/tag_translator.dart';
 import '../../../theme/app_gradients.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
@@ -25,6 +26,7 @@ class HeroHeader extends StatelessWidget {
     required this.rating,
     required this.tags,
     this.coverHeaders,
+    this.sourceBadge,
   });
 
   final String title;
@@ -34,6 +36,7 @@ class HeroHeader extends StatelessWidget {
   final double? rating;
   final List<String> tags;
   final Map<String, dynamic>? coverHeaders;
+  final String? sourceBadge;
 
   /// Parallax distance cap; backdrop overscan must cover this fully.
   static const double maxParallax = 48;
@@ -135,6 +138,7 @@ class HeroHeader extends StatelessWidget {
                                         subTitle: subTitle,
                                         tags: tags,
                                         maxHeight: titleConstraints.maxHeight,
+                                        sourceBadge: sourceBadge,
                                       ),
                                     ),
                                   ),
@@ -254,12 +258,14 @@ class _HeroTitle extends StatelessWidget {
     required this.subTitle,
     required this.tags,
     required this.maxHeight,
+    this.sourceBadge,
   });
 
   final String title;
   final String? subTitle;
   final List<String> tags;
   final double maxHeight;
+  final String? sourceBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -267,6 +273,8 @@ class _HeroTitle extends StatelessWidget {
     // Prefer showing title + author + a few tags; clip only if the cover
     // column is extremely short (large text scale / tiny width).
     final titleLines = maxHeight < 72 ? 1 : 2;
+    final showBadge =
+        maxHeight >= 115 && sourceBadge != null && sourceBadge!.trim().isNotEmpty;
     final showSubtitle =
         maxHeight >= 64 && subTitle != null && subTitle!.trim().isNotEmpty;
     final showTags = maxHeight >= 96 && tags.isNotEmpty;
@@ -277,6 +285,24 @@ class _HeroTitle extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (showBadge) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: context.colorScheme.primary.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                sourceBadge!,
+                style: AppTypography.meta(context).copyWith(
+                  color: context.colorScheme.onPrimary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+          ],
           Text(
             title,
             maxLines: titleLines,
@@ -315,7 +341,7 @@ class _HeroTitle extends StatelessWidget {
                         vertical: 4,
                       ),
                       child: Text(
-                        tag,
+                        TagTranslator.instance.translateTag(tag),
                         style: AppTypography.meta(
                           context,
                         ).copyWith(color: onImage, fontSize: 12),

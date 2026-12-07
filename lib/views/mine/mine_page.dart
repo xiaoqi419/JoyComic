@@ -36,7 +36,10 @@ class MinePage extends StatefulWidget {
   State<MinePage> createState() => _MinePageState();
 }
 
-class _MinePageState extends State<MinePage> {
+class _MinePageState extends State<MinePage> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   MineStats _stats = const MineStats();
   late Future<AppPackageInfo> _packageInfo;
 
@@ -120,6 +123,7 @@ class _MinePageState extends State<MinePage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final accountSources = ComicSource.sources
         .where((source) => source.account != null)
         .toList(growable: false);

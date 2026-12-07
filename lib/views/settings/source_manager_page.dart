@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../comic_source/source_adapter.dart';
 import '../../comic_source/source_registry.dart';
 import '../../comic_source/source_speed_test.dart';
 import '../../foundation/app_data.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 
 class SourceManagerPage extends StatefulWidget {
   const SourceManagerPage({super.key});
@@ -17,6 +20,8 @@ class SourceManagerPage extends StatefulWidget {
 
 class _SourceManagerPageState extends State<SourceManagerPage> {
   late Set<String> _enabled = AppData.instance.enabledSources;
+  final Map<String, String> _selectedApiBySource = <String, String>{};
+  final Map<String, String> _selectedImageBySource = <String, String>{};
   bool _saving = false;
   bool _testingSpeed = false;
 
@@ -42,6 +47,14 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
         applyFastest: true,
       );
       if (!mounted) return;
+      setState(() {
+        for (final report in reports) {
+          final api = report.fastestApi?.candidate.url;
+          final img = report.fastestImage?.candidate.url;
+          if (api != null) _selectedApiBySource[report.sourceKey] = api;
+          if (img != null) _selectedImageBySource[report.sourceKey] = img;
+        }
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('已完成 ${reports.length} 个漫画源线路优选')),
       );
@@ -53,6 +66,32 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
     } finally {
       if (mounted) setState(() => _testingSpeed = false);
     }
+  }
+
+  void _selectEndpoint(
+    SourceDescriptor descriptor,
+    SourceEndpointCandidate candidate,
+  ) {
+    final source = ComicSource.find(descriptor.key);
+    final adapter = SourceRegistry.findAdapter(descriptor.key);
+    if (source != null && adapter != null) {
+      adapter.applyFastestEndpoints(
+        source,
+        apiUrl: candidate.kind == EndpointKind.api ? candidate.url : null,
+        imageUrl: candidate.kind == EndpointKind.image ? candidate.url : null,
+      );
+    }
+    setState(() {
+      if (candidate.kind == EndpointKind.api) {
+        _selectedApiBySource[descriptor.key] = candidate.url;
+      } else {
+        _selectedImageBySource[descriptor.key] = candidate.url;
+      }
+    });
+    final host = Uri.tryParse(candidate.url)?.host ?? candidate.label;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('已切换 ${descriptor.name} 节点：$host')));
   }
 
   Future<void> _toggle(String key, bool enabled) async {
@@ -175,102 +214,407 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
     }
   }
 
-  String _formatEndpointSummary(String prefix, EndpointSpeedResult? result) {
-    if (result == null) return '$prefix: 不可达';
-    final host =
-        Uri.tryParse(result.candidate.url)?.host ?? result.candidate.label;
-    final latency = result.latencyMs == null ? '-' : '${result.latencyMs}ms';
-    return '$prefix: $host ($latency · ${result.qualityLabel})';
-  }
-
-  String _subtitleFor(SourceDescriptor descriptor, bool isEnabled) {
-    final kindLabel = descriptor.kind == SourceAdapterKind.native
-        ? '内置原生适配器'
-        : 'JSON 规则源';
-    final versionLabel =
-        descriptor.version.isNotEmpty ? ' v${descriptor.version}' : '';
-    final statusLabel = isEnabled ? '已启用' : '未启用';
-    final baseLine = '$kindLabel$versionLabel · $statusLabel';
-    final report = SourceSpeedTester.instance.latestReports[descriptor.key];
-    if (!isEnabled || report == null) return baseLine;
-    final parts = <String>[
-      if (report.apiResults.isNotEmpty)
-        _formatEndpointSummary('API', report.fastestApi),
-      if (report.imageResults.isNotEmpty)
-        _formatEndpointSummary('图床', report.fastestImage),
-    ];
-    if (parts.isEmpty) return baseLine;
-    return '$baseLine\n${parts.join(' | ')}';
+  ({Color bg, Color fg, String label}) _tierStyle(
+    BuildContext context,
+    EndpointSpeedResult? result,
+  ) {
+    if (result == null) {
+      return (
+        bg: context.elevatedSurfaceColor,
+        fg: context.secondaryTextColor,
+        label: '待测速',
+      );
+    }
+    return switch (result.quality) {
+      EndpointQuality.smooth => (
+        bg: context.successColor.withValues(alpha: 0.14),
+        fg: context.successColor,
+        label: '${result.latencyMs}ms · ${result.qualityLabel}',
+      ),
+      EndpointQuality.normal => (
+        bg: context.warningColor.withValues(alpha: 0.14),
+        fg: context.warningColor,
+        label: '${result.latencyMs}ms · ${result.qualityLabel}',
+      ),
+      EndpointQuality.laggy || EndpointQuality.unreachable => (
+        bg: context.colorScheme.error.withValues(alpha: 0.14),
+        fg: context.colorScheme.error,
+        label: result.reachable ? '${result.latencyMs}ms · 卡顿' : '超时',
+      ),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     final descriptors = _currentDescriptors();
+    final scheme = context.colorScheme;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('源管理'),
-        actions: <Widget>[
-          IconButton(
-            key: const Key('source-manager-speed-test'),
-            tooltip: '测速并优选线路',
-            onPressed: _saving || _testingSpeed ? null : _runSpeedTest,
-            icon: const Icon(Icons.speed_rounded),
+      backgroundColor: context.pageBackground,
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            bottomContentInset(context),
           ),
-          IconButton(
-            tooltip: '导入规则源',
-            onPressed: _saving ? null : _importRuleSource,
-            icon: const Icon(Icons.add_rounded),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: EdgeInsets.only(
-          top: AppSpacing.sm,
-          bottom: bottomContentInset(context),
-        ),
-        children: <Widget>[
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              AppSpacing.md,
-              AppSpacing.md,
-            ),
-            child: Text('统一插件注册表管理原生适配器与 JSON 规则源。启用状态与账号登录相互独立。'),
-          ),
-          for (final descriptor in descriptors)
-            SwitchListTile(
-              key: ValueKey<String>('source-manager-${descriptor.key}'),
-              title: Text(descriptor.name),
-              subtitle: Text(
-                _subtitleFor(descriptor, _enabled.contains(descriptor.key)),
-              ),
-              isThreeLine:
-                  _enabled.contains(descriptor.key) &&
-                  SourceSpeedTester.instance.latestReports.containsKey(
-                    descriptor.key,
+          children: <Widget>[
+            // Editorial header with vermilion speed-test pill CTA
+            Row(
+              children: <Widget>[
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  tooltip: '返回',
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text('源管理与测速', style: AppTypography.section(context)),
+                      Text(
+                        '启动自动择优最快 API 与图床 CDN',
+                        style: AppTypography.meta(context).copyWith(
+                          color: context.secondaryTextColor,
+                        ),
+                      ),
+                    ],
                   ),
-              secondary: descriptor.removable
-                  ? IconButton(
-                      tooltip: '删除规则源',
-                      onPressed: _saving
-                          ? null
-                          : () => _removeRuleSource(descriptor),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                    )
-                  : null,
-              value: _enabled.contains(descriptor.key),
-              onChanged: _saving
-                  ? null
-                  : (value) => _toggle(descriptor.key, value),
+                ),
+                FilledButton.icon(
+                  key: const Key('source-manager-speed-test'),
+                  onPressed: _saving || _testingSpeed ? null : _runSpeedTest,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: scheme.primary,
+                    foregroundColor: scheme.onPrimary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.pill(36),
+                    ),
+                  ),
+                  icon: _testingSpeed
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: scheme.onPrimary,
+                          ),
+                        )
+                      : const Icon(Icons.bolt_rounded, size: 16),
+                  label: Text(_testingSpeed ? '测速中...' : '一键测速'),
+                ),
+              ],
             ),
-          if (_saving || _testingSpeed)
-            const Padding(
-              padding: EdgeInsets.all(AppSpacing.lg),
-              child: Center(child: CircularProgressIndicator()),
+            const SizedBox(height: AppSpacing.md),
+            for (final descriptor in descriptors)
+              _buildSourceSection(context, descriptor),
+            // Custom declarative JSON rule source slot
+            Container(
+              padding: const EdgeInsets.only(top: AppSpacing.md),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: context.hairlineBorderColor, width: 0.6),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '自定义 JSON 规则源',
+                          style: AppTypography.cardTitle(context),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '通过统一适配器沙盒导入第三方规则',
+                          style: AppTypography.meta(context).copyWith(
+                            color: context.secondaryTextColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  InkWell(
+                    onTap: _saving ? null : _importRuleSource,
+                    borderRadius: AppRadius.pill(28),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.elevatedSurfaceColor,
+                        borderRadius: AppRadius.pill(28),
+                        border: Border.all(color: context.hairlineBorderColor),
+                      ),
+                      child: Text(
+                        '+ 导入规则',
+                        style: AppTypography.meta(context).copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: context.primaryTextColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSourceSection(BuildContext context, SourceDescriptor descriptor) {
+    final isEnabled = _enabled.contains(descriptor.key);
+    final report = SourceSpeedTester.instance.latestReports[descriptor.key];
+    final candidates =
+        SourceRegistry.findAdapter(descriptor.key)?.endpointCandidates ??
+        const <SourceEndpointCandidate>[];
+    final apiCandidates = candidates
+        .where((c) => c.kind == EndpointKind.api)
+        .toList(growable: false);
+    final imageCandidates = candidates
+        .where((c) => c.kind == EndpointKind.image)
+        .toList(growable: false);
+    final kindLabel = descriptor.kind == SourceAdapterKind.native
+        ? '内置原生适配器'
+        : 'JSON 规则源';
+    final versionLabel = descriptor.version.isNotEmpty
+        ? ' v${descriptor.version}'
+        : '';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: context.hairlineBorderColor, width: 0.6),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            descriptor.name,
+                            style: AppTypography.section(context).copyWith(
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isEnabled
+                                ? context.successColor.withValues(alpha: 0.14)
+                                : context.elevatedSurfaceColor,
+                            borderRadius: AppRadius.pill(20),
+                          ),
+                          child: Text(
+                            isEnabled ? '已启用' : '未启用',
+                            style: AppTypography.meta(context).copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isEnabled
+                                  ? context.successColor
+                                  : context.tertiaryTextColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$kindLabel$versionLabel'
+                      '${descriptor.description.isNotEmpty ? ' · ${descriptor.description}' : ''}',
+                      style: AppTypography.meta(context).copyWith(
+                        color: context.secondaryTextColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (descriptor.removable)
+                IconButton(
+                  tooltip: '删除规则源',
+                  onPressed: _saving
+                      ? null
+                      : () => _removeRuleSource(descriptor),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                ),
+              Switch.adaptive(
+                key: ValueKey<String>('source-manager-${descriptor.key}'),
+                value: isEnabled,
+                onChanged: _saving
+                    ? null
+                    : (value) => _toggle(descriptor.key, value),
+              ),
+            ],
+          ),
+          if (isEnabled && apiCandidates.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildEndpointGroup(
+              context,
+              title: 'API 接口节点',
+              descriptor: descriptor,
+              candidates: apiCandidates,
+              results: report?.apiResults,
+              selectedUrl:
+                  _selectedApiBySource[descriptor.key] ??
+                  report?.fastestApi?.candidate.url ??
+                  apiCandidates.first.url,
+            ),
+          ],
+          if (isEnabled && imageCandidates.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildEndpointGroup(
+              context,
+              title: '图片 CDN 节点',
+              descriptor: descriptor,
+              candidates: imageCandidates,
+              results: report?.imageResults,
+              selectedUrl:
+                  _selectedImageBySource[descriptor.key] ??
+                  report?.fastestImage?.candidate.url ??
+                  imageCandidates.first.url,
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _buildEndpointGroup(
+    BuildContext context, {
+    required String title,
+    required SourceDescriptor descriptor,
+    required List<SourceEndpointCandidate> candidates,
+    required List<EndpointSpeedResult>? results,
+    required String selectedUrl,
+  }) {
+    final resultByUrl = <String, EndpointSpeedResult>{
+      if (results != null)
+        for (final r in results) r.candidate.url: r,
+    };
+    final scheme = context.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: AppTypography.meta(context).copyWith(
+            fontWeight: FontWeight.w600,
+            color: context.tertiaryTextColor,
+          ),
+        ),
+        const SizedBox(height: 6),
+        for (final candidate in candidates)
+          Builder(
+            builder: (context) {
+              final result = resultByUrl[candidate.url];
+              final selected = candidate.url == selectedUrl;
+              final tier = _tierStyle(context, result);
+              final host =
+                  Uri.tryParse(candidate.url)?.host ?? candidate.label;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: InkWell(
+                  onTap: () => _selectEndpoint(descriptor, candidate),
+                  borderRadius: AppRadius.brMd,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? context.surfaceColor
+                          : context.elevatedSurfaceColor,
+                      borderRadius: AppRadius.brMd,
+                      border: Border.all(
+                        color: selected
+                            ? scheme.primary
+                            : context.hairlineBorderColor,
+                        width: selected ? 1 : 0.5,
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? scheme.primary
+                                : context.tertiaryTextColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            host.isNotEmpty ? host : candidate.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.meta(context).copyWith(
+                              color: context.primaryTextColor,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tier.bg,
+                            borderRadius: AppRadius.pill(20),
+                          ),
+                          child: Text(
+                            tier.label,
+                            style: AppTypography.meta(context).copyWith(
+                              fontSize: 11,
+                              color: tier.fg,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

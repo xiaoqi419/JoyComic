@@ -21,6 +21,8 @@ class DetailMetadata extends StatelessWidget {
     required this.onCategoryTap,
     required this.onLabelTap,
     this.onJmNumberTap,
+    this.showStats = true,
+    this.showChips = true,
   });
 
   final List<String> authors;
@@ -35,6 +37,8 @@ class DetailMetadata extends StatelessWidget {
   final ValueChanged<String> onCategoryTap;
   final ValueChanged<String> onLabelTap;
   final VoidCallback? onJmNumberTap;
+  final bool showStats;
+  final bool showChips;
 
   @override
   Widget build(BuildContext context) {
@@ -69,80 +73,86 @@ class DetailMetadata extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
-              vertical: AppSpacing.sm,
-            ),
-            decoration: BoxDecoration(
-              color: context.semanticColors.surfaceMuted,
-              borderRadius: AppRadius.brCard,
-              border: Border.all(color: context.hairlineBorderColor),
-            ),
-            child: Row(
-              children: [
-                for (var i = 0; i < metrics.length; i++) ...[
-                  Expanded(
-                    child: _Metric(
-                      icon: metrics[i].icon,
-                      label: metrics[i].label,
-                      value: metrics[i].value,
+          if (showStats) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: context.semanticColors.surfaceMuted,
+                borderRadius: AppRadius.brCard,
+                border: Border.all(color: context.hairlineBorderColor),
+              ),
+              child: Row(
+                children: [
+                  for (var i = 0; i < metrics.length; i++) ...[
+                    Expanded(
+                      child: _Metric(
+                        icon: metrics[i].icon,
+                        label: metrics[i].label,
+                        value: metrics[i].value,
+                      ),
                     ),
-                  ),
-                  if (i != metrics.length - 1)
-                    Container(
-                      width: 1,
-                      height: 24,
-                      color: context.hairlineBorderColor,
-                    ),
+                    if (i != metrics.length - 1)
+                      Container(
+                        width: 1,
+                        height: 24,
+                        color: context.hairlineBorderColor,
+                      ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          if (jmNumber != null && jmNumber!.trim().isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _MetadataChip(
-                key: ValueKey<String>('detail-metadata-jm-$jmNumber'),
-                semanticsLabel: '复制车号 JM$jmNumber',
-                label: 'JM$jmNumber',
-                icon: Icons.copy_rounded,
-                onTap: onJmNumberTap,
               ),
             ),
+            if (jmNumber != null && jmNumber!.trim().isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _MetadataChip(
+                  key: ValueKey<String>('detail-metadata-jm-$jmNumber'),
+                  semanticsLabel: '复制车号 JM$jmNumber',
+                  label: 'JM$jmNumber',
+                  icon: Icons.copy_rounded,
+                  onTap: onJmNumberTap,
+                ),
+              ),
+            ],
           ],
-          if (authors.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            _MetadataGroup(
-              title: '作者',
-              values: authors,
-              keyPrefix: 'author',
-              semanticsPrefix: '搜索作者',
-              onTap: onAuthorTap,
-            ),
-          ],
-          if (categories.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            _MetadataGroup(
-              title: '分类',
-              values: categories,
-              keyPrefix: 'category',
-              semanticsPrefix: '打开分类',
-              translateValues: true,
-              onTap: onCategoryTap,
-            ),
-          ],
-          if (labels.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            _MetadataGroup(
-              title: '标签',
-              values: labels,
-              keyPrefix: 'label',
-              semanticsPrefix: '搜索标签',
-              translateValues: true,
-              onTap: onLabelTap,
-            ),
+          if (showChips) ...[
+            if (authors.isNotEmpty) ...[
+              if (showStats) const SizedBox(height: AppSpacing.md),
+              _MetadataGroup(
+                title: '作者',
+                values: authors,
+                keyPrefix: 'author',
+                semanticsPrefix: '搜索作者',
+                onTap: onAuthorTap,
+              ),
+            ],
+            if (categories.isNotEmpty) ...[
+              if (showStats || authors.isNotEmpty)
+                const SizedBox(height: AppSpacing.sm),
+              _MetadataGroup(
+                title: '分类',
+                values: categories,
+                keyPrefix: 'category',
+                semanticsPrefix: '打开分类',
+                translateValues: true,
+                onTap: onCategoryTap,
+              ),
+            ],
+            if (labels.isNotEmpty) ...[
+              if (showStats || authors.isNotEmpty || categories.isNotEmpty)
+                const SizedBox(height: AppSpacing.sm),
+              _MetadataGroup(
+                title: '标签',
+                values: labels,
+                keyPrefix: 'label',
+                semanticsPrefix: '搜索标签',
+                translateValues: true,
+                onTap: onLabelTap,
+              ),
+            ],
           ],
         ],
       ),

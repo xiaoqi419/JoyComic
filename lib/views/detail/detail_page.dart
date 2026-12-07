@@ -16,17 +16,19 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
+import '../../theme/app_typography.dart';
 import 'detail_navigation.dart';
 import 'detail_view_model.dart';
+import 'widgets/chapter_download_sheet.dart';
 import 'widgets/comment_preview.dart';
 import 'widgets/detail_actions.dart';
 import 'widgets/detail_app_bar.dart';
 import 'widgets/detail_loading_skeleton.dart';
 import 'widgets/detail_metadata.dart';
 import 'widgets/hero_header.dart';
-import 'widgets/recent_chapter_strip.dart';
 import 'widgets/recommendation_carousel.dart';
 import 'widgets/synopsis_block.dart';
 
@@ -305,6 +307,7 @@ class _Content extends StatefulWidget {
 class _ContentState extends State<_Content> {
   int _recommendationOffset = 0;
   bool _requestedCommentPreview = false;
+  bool _chapterSortAscending = true;
 
   @override
   void didChangeDependencies() {
@@ -336,11 +339,19 @@ class _ContentState extends State<_Content> {
     final visibleRecommends = rotateRecommendationItems(
       recommends,
       _recommendationOffset,
+      batchSize: 3,
     );
     final tags = <String>[
       ...info.categories,
       ...info.labels,
     ].take(4).toList(growable: false);
+
+    String? activeChapterId;
+    try {
+      activeChapterId = vm.readRecord?.chapterId;
+    } catch (_) {
+      activeChapterId = null;
+    }
 
     return CustomScrollView(
       key: PageStorageKey<String>('detail-${vm.sourceKey}-${info.comicId}'),
@@ -353,6 +364,7 @@ class _ContentState extends State<_Content> {
           rating: vm.rating,
           tags: tags,
           coverHeaders: vm.coverHeaders,
+          sourceBadge: ComicSource.find(vm.sourceKey)?.name ?? vm.sourceKey,
         ),
         SliverToBoxAdapter(
           child: _constrainedDetailContent(
@@ -360,8 +372,7 @@ class _ContentState extends State<_Content> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Metadata starts after the floating cover bottom; hero stack
-                // ends at coverBottom so only this design spacing remains.
+                // 4-metric stats strip + copyable JM number pill right under header.
                 const SizedBox(height: AppSpacing.md),
                 DetailMetadata(
                   authors: info.authors,
@@ -372,6 +383,8 @@ class _ContentState extends State<_Content> {
                   commentCount: info.commentCount,
                   chapterCount: vm.chapters.length,
                   jmNumber: vm.sourceKey == 'jm' ? info.comicId : null,
+                  showStats: true,
+                  showChips: false,
                   onAuthorTap: (value) => openDetailKeywordSearch(
                     context,
                     sourceKey: vm.sourceKey,
@@ -391,20 +404,8 @@ class _ContentState extends State<_Content> {
                       ? () => _copyJmNumber(context, info.comicId)
                       : null,
                 ),
-                const SizedBox(height: AppSpacing.sectionGap),
-                SynopsisBlock(text: info.description),
-                const SizedBox(height: AppSpacing.sectionGap),
-                RecentChapterStrip(
-                  chapters: vm.chapters,
-                  loadThumbnail: vm.loadChapterThumbnailDescriptor,
-                  onSelect: (chapter) => openDetailReader(context, vm, chapter),
-                  onShowAll: () => openDetailChapters(
-                    context,
-                    sourceKey: vm.sourceKey,
-                    comicId: info.comicId,
-                  ),
-                ),
                 const SizedBox(height: AppSpacing.md),
+                // First-screen primary CTA strip: vermilion Read pill + Favorite + Download.
                 DetailActions(
                   isFavorite: vm.isFavorite,
                   favoriteLoading: vm.favoriteLoading,
@@ -412,8 +413,91 @@ class _ContentState extends State<_Content> {
                   readLabel: vm.readActionLabel,
                   onFavorite: () => _handleFavoriteTap(context, vm),
                   onRead: () => openDetailReader(context, vm, null),
+                  onDownload: vm.chapters.isEmpty
+                      ? null
+                      : () => showChapterDownloadSheet(
+                          context,
+                          viewModel: vm,
+                          chapters: vm.chapters,
+                        ),
                 ),
                 const SizedBox(height: AppSpacing.sectionGap),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: Divider(
+                    height: 1,
+                    color: context.hairlineBorderColor,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                if (info.authors.isNotEmpty ||
+                    info.categories.isNotEmpty ||
+                    info.labels.isNotEmpty) ...[
+                  DetailMetadata(
+                    authors: info.authors,
+                    categories: info.categories,
+                    labels: info.labels,
+                    viewCount: info.viewCount,
+                    likeCount: info.likeCount,
+                    commentCount: info.commentCount,
+                    chapterCount: vm.chapters.length,
+                    jmNumber: null,
+                    showStats: false,
+                    showChips: true,
+                    onAuthorTap: (value) => openDetailKeywordSearch(
+                      context,
+                      sourceKey: vm.sourceKey,
+                      keyword: value,
+                    ),
+                    onCategoryTap: (value) => openDetailCategory(
+                      context,
+                      sourceKey: vm.sourceKey,
+                      category: value,
+                    ),
+                    onLabelTap: (value) => openDetailKeywordSearch(
+                      context,
+                      sourceKey: vm.sourceKey,
+                      keyword: value,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                SynopsisBlock(
+                  text: info.description,
+                  maxLinesWhenCollapsed: 2,
+                ),
+                const SizedBox(height: AppSpacing.sectionGap),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: Divider(
+                    height: 1,
+                    color: context.hairlineBorderColor,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _DetailChapterGrid(
+                  chapters: vm.chapters,
+                  ascending: _chapterSortAscending,
+                  activeChapterId: activeChapterId,
+                  onToggleSort: () => setState(
+                    () => _chapterSortAscending = !_chapterSortAscending,
+                  ),
+                  onSelect: (chapter) => openDetailReader(context, vm, chapter),
+                  onShowAll: () => openDetailChapters(
+                    context,
+                    sourceKey: vm.sourceKey,
+                    comicId: info.comicId,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sectionGap),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: Divider(
+                    height: 1,
+                    color: context.hairlineBorderColor,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 CommentPreview(
                   comments: vm.comments,
                   loading: vm.commentsLoading,
@@ -426,13 +510,24 @@ class _ContentState extends State<_Content> {
                 ),
                 if (visibleRecommends.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.sectionGap),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
+                    child: Divider(
+                      height: 1,
+                      color: context.hairlineBorderColor,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
                   RecommendationCarousel(
                     items: visibleRecommends,
                     coverHeaders: vm.coverHeaders,
+                    gridLayout: true,
                     onRefresh: recommends.length > 1
                         ? () => setState(() {
                             _recommendationOffset =
-                                (_recommendationOffset + 4) % recommends.length;
+                                (_recommendationOffset + 3) % recommends.length;
                           })
                         : null,
                     onSelect: (item) => context.push(
@@ -577,4 +672,166 @@ Widget _constrainedDetailContent(BuildContext context, Widget child) {
       ),
     ),
   );
+}
+
+class _DetailChapterGrid extends StatelessWidget {
+  const _DetailChapterGrid({
+    required this.chapters,
+    required this.ascending,
+    required this.activeChapterId,
+    required this.onToggleSort,
+    required this.onSelect,
+    required this.onShowAll,
+  });
+
+  final List<ComicChapter> chapters;
+  final bool ascending;
+  final String? activeChapterId;
+  final VoidCallback onToggleSort;
+  final ValueChanged<ComicChapter> onSelect;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = List<ComicChapter>.of(chapters)
+      ..sort(
+        (a, b) =>
+            ascending ? a.order.compareTo(b.order) : b.order.compareTo(a.order),
+      );
+    final preview = sorted.take(12).toList(growable: false);
+    final scheme = context.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('章节目录', style: AppTypography.section(context)),
+              const SizedBox(width: 6),
+              Text(
+                '(${chapters.length} 话)',
+                style: AppTypography.meta(context).copyWith(
+                  color: context.secondaryTextColor,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              if (chapters.length > 1)
+                InkWell(
+                  key: const ValueKey('detail-chapter-sort-toggle'),
+                  onTap: onToggleSort,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.elevatedSurfaceColor,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: context.hairlineBorderColor),
+                    ),
+                    child: Text(
+                      ascending ? '正序 1→N' : '倒序 N→1',
+                      style: AppTypography.meta(context).copyWith(
+                        color: context.secondaryTextColor,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              if (chapters.length > 12) ...[
+                const SizedBox(width: 6),
+                TextButton(
+                  key: const ValueKey('detail-chapters-all'),
+                  onPressed: onShowAll,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
+                    minimumSize: const Size(44, 36),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('全部'),
+                      Icon(Icons.chevron_right_rounded, size: 16),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (preview.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Text(
+                '暂无章节',
+                style: TextStyle(color: context.tertiaryTextColor),
+              ),
+            )
+          else
+            GridView.builder(
+              key: const ValueKey('detail-chapter-grid'),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: preview.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                crossAxisSpacing: AppSpacing.xs,
+                mainAxisSpacing: AppSpacing.xs,
+                childAspectRatio: 2.3,
+              ),
+              itemBuilder: (context, index) {
+                final chapter = preview[index];
+                final active = chapter.id == activeChapterId;
+                return Material(
+                  color: active
+                      ? scheme.primary.withValues(alpha: 0.12)
+                      : context.elevatedSurfaceColor,
+                  borderRadius: AppRadius.brMd,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onSelect(chapter),
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        borderRadius: AppRadius.brMd,
+                        border: Border.all(
+                          color: active
+                              ? scheme.primary
+                              : context.hairlineBorderColor,
+                        ),
+                      ),
+                      child: Text(
+                        chapter.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.meta(context).copyWith(
+                          color: active
+                              ? scheme.primary
+                              : context.primaryTextColor,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
 }

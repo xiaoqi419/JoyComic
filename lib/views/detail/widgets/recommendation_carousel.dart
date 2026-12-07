@@ -18,12 +18,14 @@ class RecommendationCarousel extends StatelessWidget {
     this.onRefresh,
     this.onSelect,
     this.coverHeaders,
+    this.gridLayout = false,
   });
 
   final List<RecommendItem> items;
   final VoidCallback? onRefresh;
   final void Function(RecommendItem item)? onSelect;
   final Map<String, dynamic>? coverHeaders;
+  final bool gridLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -90,30 +92,62 @@ class RecommendationCarousel extends StatelessWidget {
               child: child,
             ),
           ),
-          child: SizedBox(
-            key: batchKey,
-            // Cover (176) + gap + two-line title slot + optional subtitle.
-            height: 250,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.sm),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                return ComicCard.poster(
-                  title: item.title,
-                  coverUrl: item.cover,
-                  subtitle: item.author,
-                  rating: item.rating,
-                  width: 132,
-                  headers: coverHeaders,
-                  titleMaxLines: 2,
-                  onTap: onSelect == null ? null : () => onSelect!(item),
-                );
-              },
-            ),
-          ),
+          child: gridLayout
+              ? Padding(
+                  key: batchKey,
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: items.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: AppSpacing.sm,
+                          mainAxisSpacing: AppSpacing.md,
+                          childAspectRatio: 0.56,
+                        ),
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      return ComicCard.poster(
+                        title: item.title,
+                        coverUrl: item.cover,
+                        subtitle: item.author,
+                        rating: item.rating,
+                        headers: coverHeaders,
+                        titleMaxLines: 2,
+                        onTap: onSelect == null ? null : () => onSelect!(item),
+                      );
+                    },
+                  ),
+                )
+              : SizedBox(
+                  key: batchKey,
+                  // Cover (176) + gap + two-line title slot + optional subtitle.
+                  height: 250,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(width: AppSpacing.sm),
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      return ComicCard.poster(
+                        title: item.title,
+                        coverUrl: item.cover,
+                        subtitle: item.author,
+                        rating: item.rating,
+                        width: 132,
+                        headers: coverHeaders,
+                        titleMaxLines: 2,
+                        onTap: onSelect == null ? null : () => onSelect!(item),
+                      );
+                    },
+                  ),
+                ),
         ),
       ],
     );

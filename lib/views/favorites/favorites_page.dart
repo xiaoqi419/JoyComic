@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../database/favorites_helper.dart';
+import '../../database/read_record_helper.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
 import '../../theme/app_motion.dart';
@@ -20,7 +21,7 @@ import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
 import '../common/utils/source_login_guard.dart';
-import '../common/widgets/comic_card.dart';
+import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
 
 List<ComicSource> _defaultSourcesProvider() => ComicSource.sources;
@@ -103,11 +104,16 @@ class FavoritesPage extends StatefulWidget {
   State<FavoritesPage> createState() => _FavoritesPageState();
 }
 
-class _FavoritesPageState extends State<FavoritesPage> {
+class _FavoritesPageState extends State<FavoritesPage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   late final FavoritesHelper _helper =
       widget.favoritesHelper ?? FavoritesHelper();
   String? _filterSource;
   String? _filterFolder;
+  _FavoriteScope _scope = _FavoriteScope.all;
+  bool _manageMode = false;
   List<String> _folders = const <String>[defaultFavoriteFolder];
   List<FavoriteLibraryItem> _items = const [];
   Set<String> _failedSources = const {};
@@ -322,6 +328,8 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   List<FavoriteLibraryItem> get _visibleItems {
     return _items.where((item) {
+      if (_scope == _FavoriteScope.local && !item.isLocal) return false;
+      if (_scope == _FavoriteScope.remote && !item.isRemote) return false;
       if (_filterSource != null && item.sourceKey != _filterSource) {
         return false;
       }
@@ -532,6 +540,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final visibleItems = _visibleItems;
     final loggedOutSources = widget
         .sourcesProvider()
@@ -553,7 +562,13 @@ class _FavoritesPageState extends State<FavoritesPage> {
             _TopBar(
               count: visibleItems.length,
               loading: _loading,
+              manageMode: _manageMode,
+              onToggleManage: () => setState(() => _manageMode = !_manageMode),
               onRefresh: _loadFavorites,
+            ),
+            _ScopeSegmentBar(
+              current: _scope,
+              onChanged: (scope) => setState(() => _scope = scope),
             ),
             if (_sourceKeys.isNotEmpty)
               _SourceFilterBar(
@@ -617,8 +632,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
                         ],
                       ),
                     )
-                  : _FavoritesGrid(
+                  : _FavoritesHairlineList(
                       items: visibleItems,
+                      manageMode: _manageMode,
+                      sourceName: _sourceName,
                       onRefresh: _loadFavorites,
                       onOpen: _openDetail,
                       onRemove: _removeFavorite,
@@ -633,19 +650,26 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 }
 
+enum _FavoriteScope { all, local, remote }
+
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.count,
     required this.loading,
+    required this.manageMode,
+    required this.onToggleManage,
     required this.onRefresh,
   });
 
   final int count;
   final bool loading;
+  final bool manageMode;
+  final VoidCallback onToggleManage;
   final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.md,
@@ -656,21 +680,43 @@ class _TopBar extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text('收藏', style: AppTypography.largeTitle(context)),
+          Text('我的收藏', style: AppTypography.largeTitle(context)),
           const SizedBox(width: AppSpacing.xs),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: context.semanticColors.surfaceMuted,
-              borderRadius: AppRadius.pill(24),
-              border: Border.all(color: context.hairlineBorderColor),
-            ),
-            child: Text(
-              '$count',
-              style: AppTypography.meta(context).copyWith(fontSize: 12),
+          Text(
+            '$count 部',
+            style: AppTypography.meta(context).copyWith(
+              color: context.secondaryTextColor,
+              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             ),
           ),
           const Spacer(),
+          InkWell(
+            key: const Key('favorites-manage-toggle'),
+            onTap: onToggleManage,
+            borderRadius: AppRadius.pill(28),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: manageMode
+                    ? scheme.primaryContainer
+                    : context.elevatedSurfaceColor,
+                borderRadius: AppRadius.pill(28),
+                border: Border.all(
+                  color: manageMode
+                      ? scheme.primary.withValues(alpha: 0.3)
+                      : context.hairlineBorderColor,
+                ),
+              ),
+              child: Text(
+                manageMode ? '完成' : '左滑 / 管理',
+                style: AppTypography.meta(context).copyWith(
+                  color: manageMode ? scheme.primary : context.primaryTextColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
           Material(
             color: context.surfaceColor,
             shape: CircleBorder(
@@ -679,14 +725,77 @@ class _TopBar extends StatelessWidget {
             child: IconButton(
               tooltip: '刷新收藏',
               onPressed: loading ? null : onRefresh,
+              visualDensity: VisualDensity.compact,
               icon: Icon(
                 Icons.refresh_rounded,
                 color: context.primaryTextColor,
-                size: 20,
+                size: 19,
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ScopeSegmentBar extends StatelessWidget {
+  const _ScopeSegmentBar({required this.current, required this.onChanged});
+
+  final _FavoriteScope current;
+  final ValueChanged<_FavoriteScope> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const tabs = <({String label, _FavoriteScope scope})>[
+      (label: '全部收藏', scope: _FavoriteScope.all),
+      (label: '本地缓存', scope: _FavoriteScope.local),
+      (label: '云端同步', scope: _FavoriteScope.remote),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.md,
+        AppSpacing.xs,
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: context.elevatedSurfaceColor,
+          borderRadius: AppRadius.brLg,
+          border: Border.all(color: context.hairlineBorderColor, width: 0.6),
+        ),
+        child: Row(
+          children: [
+            for (final tab in tabs)
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => onChanged(tab.scope),
+                  child: AnimatedContainer(
+                    duration: AppMotion.quick,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: current == tab.scope
+                          ? context.surfaceColor
+                          : Colors.transparent,
+                      borderRadius: AppRadius.brMd,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      tab.label,
+                      style: AppTypography.meta(context).copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: current == tab.scope
+                            ? context.primaryTextColor
+                            : context.secondaryTextColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -875,9 +984,11 @@ class _LoginHint extends StatelessWidget {
   }
 }
 
-class _FavoritesGrid extends StatelessWidget {
-  const _FavoritesGrid({
+class _FavoritesHairlineList extends StatelessWidget {
+  const _FavoritesHairlineList({
     required this.items,
+    required this.manageMode,
+    required this.sourceName,
     required this.onRefresh,
     required this.onOpen,
     required this.onRemove,
@@ -886,100 +997,240 @@ class _FavoritesGrid extends StatelessWidget {
   });
 
   final List<FavoriteLibraryItem> items;
+  final bool manageMode;
+  final String Function(String) sourceName;
   final Future<void> Function() onRefresh;
   final ValueChanged<FavoriteLibraryItem> onOpen;
   final ValueChanged<FavoriteLibraryItem> onRemove;
   final ValueChanged<FavoriteLibraryItem> onMoveFolder;
   final Set<(String, String)> busyItems;
 
+  ReadRecord? _readProgressFor(FavoriteLibraryItem item) {
+    try {
+      return ReadRecordHelper().get(item.sourceKey, item.comicId);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const columns = 3;
-        final width =
-            (constraints.maxWidth - AppSpacing.md * 2 - AppSpacing.sm * 2) /
-            columns;
-        return EasyRefresh(
-          header: const CupertinoHeader(),
-          onRefresh: onRefresh,
-          child: GridView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              AppSpacing.md,
-              floatingTabBarBottomInset(context),
-            ),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: AppSpacing.md,
-              crossAxisSpacing: AppSpacing.sm,
-              childAspectRatio: 0.52,
-            ),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final busy = busyItems.contains((item.sourceKey, item.comicId));
-              final source = ComicSource.find(item.sourceKey);
-              final headers = source?.getThumbnailLoadingConfig?.call(
-                item.coverUrl,
-              );
-              final status = item.isLocal && item.isRemote
-                  ? '本地 + 云端'
-                  : item.isRemote
-                  ? '云端收藏'
-                  : '本地收藏 · 离线可见';
-              return Stack(
-                clipBehavior: Clip.none,
+    final scheme = context.colorScheme;
+    return EasyRefresh(
+      header: const CupertinoHeader(),
+      onRefresh: onRefresh,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.xs,
+          AppSpacing.md,
+          floatingTabBarBottomInset(context),
+        ),
+        itemCount: items.length,
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final busy = busyItems.contains((item.sourceKey, item.comicId));
+          final source = ComicSource.find(item.sourceKey);
+          final headers = source?.getThumbnailLoadingConfig?.call(item.coverUrl);
+          final status = item.isLocal && item.isRemote
+              ? '本地 + 云端'
+              : item.isRemote
+              ? '云端收藏'
+              : '本地收藏 · 离线可见';
+          final progressRecord = _readProgressFor(item);
+          final totalPages = (progressRecord?.pageCount ?? 0) > 0
+              ? progressRecord!.pageCount
+              : 1;
+          final progressRatio = progressRecord == null
+              ? null
+              : ((progressRecord.pageNo + 1) / totalPages).clamp(0.06, 1.0);
+
+          final rowContent = InkWell(
+            onTap: busy ? null : () => onOpen(item),
+            onLongPress: busy ? null : () => onMoveFolder(item),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: context.hairlineBorderColor,
+                    width: 0.6,
+                  ),
+                ),
+              ),
+              child: Row(
                 children: [
-                  GestureDetector(
-                    onLongPress: busy ? null : () => onMoveFolder(item),
-                    child: ComicCard.poster(
-                      title: item.title,
-                      coverUrl: item.coverUrl,
-                      subtitle: item.author.isEmpty
-                          ? status
-                          : '${item.author} · $status',
-                      width: width,
-                      headers: headers,
-                      sourceKey: item.sourceKey,
-                      onTap: busy ? null : () => onOpen(item),
+                  ComicCover(
+                    url: item.coverUrl,
+                    width: 64,
+                    radius: AppRadius.md,
+                    headers: headers,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: context.elevatedSurfaceColor,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                sourceName(item.sourceKey),
+                                style: AppTypography.meta(context).copyWith(
+                                  fontSize: 10.5,
+                                  color: context.secondaryTextColor,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.cardTitle(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            if (item.author.isNotEmpty) item.author,
+                            status,
+                            if (item.folder != defaultFavoriteFolder)
+                              item.folder,
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.meta(context).copyWith(
+                            color: context.secondaryTextColor,
+                          ),
+                        ),
+                        if (progressRecord != null && progressRatio != null) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: progressRatio,
+                                    minHeight: 5,
+                                    backgroundColor:
+                                        context.elevatedSurfaceColor,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${progressRecord.pageNo + 1}/$totalPages 页',
+                                style: AppTypography.meta(context).copyWith(
+                                  fontSize: 11,
+                                  color: context.tertiaryTextColor,
+                                  fontFeatures: const <FontFeature>[
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  Positioned(
-                    right: 4,
-                    top: 4,
-                    child: Material(
-                      color: context.semanticColors.imageScrimSoft,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: busy ? '取消收藏中' : '取消收藏',
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        color: context.colorScheme.primary,
-                        onPressed: busy ? null : () => onRemove(item),
-                        icon: busy
-                            ? SizedBox.square(
-                                key: ValueKey<String>(
-                                  'favorite-busy:${item.sourceKey}:${item.comicId}',
-                                ),
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: context.colorScheme.primary,
-                                ),
-                              )
-                            : const Icon(Icons.favorite_rounded),
+                  const SizedBox(width: 4),
+                  if (!manageMode)
+                    IconButton(
+                      tooltip: '更多操作',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: busy ? null : () => onMoveFolder(item),
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color: context.tertiaryTextColor,
+                        size: 20,
                       ),
+                    ),
+                  IconButton(
+                    tooltip: busy ? '取消收藏中' : '取消收藏',
+                    visualDensity: VisualDensity.compact,
+                    color: manageMode ? scheme.error : scheme.primary,
+                    onPressed: busy ? null : () => onRemove(item),
+                    icon: busy
+                        ? SizedBox.square(
+                            key: ValueKey<String>(
+                              'favorite-busy:${item.sourceKey}:${item.comicId}',
+                            ),
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: scheme.primary,
+                            ),
+                          )
+                        : Icon(
+                            manageMode
+                                ? Icons.delete_outline_rounded
+                                : Icons.favorite_rounded,
+                            size: 20,
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+          return Dismissible(
+            key: ValueKey<String>(
+              'fav-row-${item.sourceKey}-${item.comicId}',
+            ),
+            direction: busy
+                ? DismissDirection.none
+                : DismissDirection.endToStart,
+            confirmDismiss: (_) async {
+              onRemove(item);
+              return false;
+            },
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              margin: const EdgeInsets.symmetric(vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: AppRadius.brMd,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.delete_outline_rounded,
+                    color: scheme.onPrimary,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '移除',
+                    style: AppTypography.meta(context).copyWith(
+                      color: scheme.onPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
-              );
-            },
-          ),
-        );
-      },
+              ),
+            ),
+            child: rowContent,
+          );
+        },
+      ),
     );
   }
 }

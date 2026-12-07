@@ -1,5 +1,7 @@
-/// Reader top control overlay.
+/// Reader top control overlay — translucent frosted glass bar.
 library;
+
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../../database/image_favorites_helper.dart';
 import '../../../theme/app_gradients.dart';
+import '../../../theme/app_spacing.dart';
 import '../providers/reader_provider.dart' hide ReaderImage;
 import '../utils/reader_utils.dart';
 
@@ -16,7 +19,10 @@ class ReaderAppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showToolbar = context.selector((p) => p.showToolbar);
+    final pageNo = context.selector((p) => p.pageNo);
+    final pageCount = context.selector((p) => p.pageCount);
     final foreground = context.semanticColors.readerControlForeground;
+    final scrim = context.semanticColors.readerScrimStrong;
 
     // 沉浸式：工具栏收起时不占位；点屏幕中间可再打开。
     if (!showToolbar) {
@@ -24,70 +30,107 @@ class ReaderAppBar extends StatelessWidget {
     }
 
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 220),
       top: 0,
       left: 0,
       right: 0,
-      child: Container(
-        key: const Key('reader-top-scrim'),
-        padding: EdgeInsets.fromLTRB(0, context.top + 4, 0, 4),
-        decoration: BoxDecoration(
-          gradient: AppGradients.readerScrimTop(context.semanticColors),
-        ),
-        child: Row(
-          children: [
-            IconButton(
-              icon: Icon(
-                Icons.arrow_back,
-                key: const Key('reader-back-icon'),
-                color: foreground,
-              ),
-              onPressed: () {
-                context.reader.stopPageTurn();
-                context.pop();
-              },
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            key: const Key('reader-top-scrim'),
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.xs,
+              context.top + 4,
+              AppSpacing.xs,
+              6,
             ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    context.reader.title,
-                    style: TextStyle(
+            decoration: BoxDecoration(
+              gradient: AppGradients.readerScrimTop(context.semanticColors),
+              color: scrim.withValues(alpha: 0.48),
+              border: Border(
+                bottom: BorderSide(
+                  color: foreground.withValues(alpha: 0.12),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: foreground.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      key: const Key('reader-back-icon'),
                       color: foreground,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
+                      size: 18,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    onPressed: () {
+                      context.reader.stopPageTurn();
+                      context.pop();
+                    },
                   ),
-                  Text(
-                    getTextBeforeNewLine(context.reader.chapter.name),
-                    style: TextStyle(
-                      color: foreground.withValues(alpha: 0.72),
-                      fontSize: 12,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context.reader.title,
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        '${getTextBeforeNewLine(context.reader.chapter.name)} · '
+                        '${pageNo + 1} / $pageCount 页',
+                        style: TextStyle(
+                          color: foreground.withValues(alpha: 0.74),
+                          fontSize: 11.5,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                _BookmarkCurrentPageButton(foreground: foreground),
+                IconButton(
+                  key: const Key('reader-logs-expanded'),
+                  tooltip: '查看诊断日志',
+                  icon: Icon(
+                    Icons.bug_report_outlined,
+                    color: foreground,
+                    size: 20,
+                  ),
+                  onPressed: () {
+                    try {
+                      context.push('/logs');
+                    } catch (_) {
+                      // Keep reading if log route is unavailable.
+                    }
+                  },
+                ),
+              ],
             ),
-            _BookmarkCurrentPageButton(foreground: foreground),
-            IconButton(
-              key: const Key('reader-logs-expanded'),
-              tooltip: '查看诊断日志',
-              icon: Icon(Icons.bug_report_outlined, color: foreground),
-              onPressed: () {
-                try {
-                  context.push('/logs');
-                } catch (_) {
-                  // Keep reading if log route is unavailable.
-                }
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );

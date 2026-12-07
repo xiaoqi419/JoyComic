@@ -89,9 +89,11 @@ class CommentTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
-        color: context.surfaceColor,
+        color: compact ? context.elevatedSurfaceColor : context.surfaceColor,
         borderRadius: AppRadius.brCard,
-        border: Border.all(color: context.hairlineBorderColor),
+        border: compact
+            ? null
+            : Border.all(color: context.hairlineBorderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

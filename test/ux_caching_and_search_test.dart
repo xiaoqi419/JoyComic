@@ -1,0 +1,185 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:joycomic/comic_source/comic_source.dart';
+import 'package:joycomic/foundation/disk_image_cache.dart';
+import 'package:joycomic/foundation/page_snapshot_cache.dart';
+import 'package:joycomic/network/base_comic.dart';
+import 'package:joycomic/network/res.dart';
+import 'package:joycomic/theme/app_theme.dart';
+import 'package:joycomic/views/category/category_page.dart';
+import 'package:joycomic/views/common/source_content_models.dart';
+import 'package:joycomic/views/search/search_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestComic extends BaseComic {
+  const _TestComic(this.id, this.title, this.cover);
+
+  @override
+  final String id;
+
+  @override
+  final String title;
+
+  @override
+  final String cover;
+
+  @override
+  String get subTitle => 'author';
+
+  @override
+  List<String> get tags => const <String>['tag1'];
+
+  @override
+  String get description => 'desc';
+}
+
+void main() {
+  setUp(() async {
+    ComicSource.sources.clear();
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    PageSnapshotCache.instance.injectPrefsForTesting(
+      await SharedPreferences.getInstance(),
+    );
+  });
+
+  tearDown(() {
+    ComicSource.sources.clear();
+    PageSnapshotCache.instance.injectPrefsForTesting(null);
+  });
+
+  test('DiskImageCache writes and reads bytes deterministically', () async {
+    final tempDir = await Directory.systemTemp.createTemp('joycomic_imgcache_');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    final cache = DiskImageCache.forTesting(tempDir);
+    expect(await cache.read('missing-key'), isNull);
+
+    final bytes = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]);
+    await cache.write('jm-cover-1494761', bytes);
+    final loaded = await cache.read('jm-cover-1494761');
+    expect(loaded, equals(bytes));
+  });
+
+  test('PageSnapshotCache persists home sections and category covers', () async {
+    await PageSnapshotCache.instance.saveCategoryCover(
+      'jm',
+      'doujin',
+      'https://cdn.example.com/cat_cover.jpg',
+    );
+    final covers = await PageSnapshotCache.instance.getAllCategoryCovers('jm');
+    expect(covers['doujin'], 'https://cdn.example.com/cat_cover.jpg');
+
+    await PageSnapshotCache.instance.saveHomeSections('jm', [
+      SourceContentSection(
+        key: 'hot',
+        title: '热门',
+        comics: const [_TestComic('100', 'Sample', 'https://cdn.example.com/100.jpg')],
+        moreQuery: const SourceContentQuery(categoryKey: 'hot'),
+      ),
+    ]);
+    final loadedHome = await PageSnapshotCache.instance.loadHomeSections('jm');
+    expect(loadedHome, isNotNull);
+    expect(loadedHome!.sections.single.title, '热门');
+    expect(loadedHome.sections.single.comics.single.id, '100');
+  });
+
+  testWidgets('SearchPage renders pre-search source strip defaulting to jm and searches chosen source', (
+    tester,
+  ) async {
+    final searchedSources = <String>[];
+    ComicSource.sources.addAll([
+      ComicSource.named(
+        key: 'picacg',
+        name: '哔咔',
+        filePath: 'test',
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async {
+            searchedSources.add('picacg');
+            return const Res(<BaseComic>[
+              _TestComic('p1', 'Pica Hit', ''),
+            ]);
+          },
+        ),
+      ),
+      ComicSource.named(
+        key: 'jm',
+        name: '禁漫',
+        filePath: 'test',
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async {
+            searchedSources.add('jm');
+            return const Res(<BaseComic>[
+              _TestComic('j1', 'JM Hit', ''),
+            ]);
+          },
+        ),
+      ),
+      ComicSource.named(
+        key: 'eh',
+        name: 'E-Hentai',
+        filePath: 'test',
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async {
+            searchedSources.add('eh');
+            return const Res(<BaseComic>[
+              _TestComic('e1', 'EH Hit', ''),
+            ]);
+          },
+        ),
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('search-source-jm')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-source-picacg')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-source-eh')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-source-all')), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'alice');
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    expect(searchedSources, <String>['jm']);
+
+    await tester.tap(find.byKey(const ValueKey('search-source-eh')));
+    await tester.pumpAndSettle();
+    expect(searchedSources, <String>['jm', 'eh']);
+  });
+
+  testWidgets('CategoryPage resolves and persists category covers lazily', (
+    tester,
+  ) async {
+    ComicSource.sources.add(
+      ComicSource.named(
+        key: 'jm',
+        name: '禁漫',
+        filePath: 'test',
+        loadSourceCategories: () async => Res([
+          SourceCategory(key: 'doujin', title: '同人志'),
+        ]),
+        loadSourceContent: (query) async => Res(
+          SourceContentPage(
+            query: query,
+            comics: const [_TestComic('42', 'Comic 42', 'https://cdn.example.com/c42.jpg')],
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const CategoryPage()),
+    );
+    await tester.pumpAndSettle();
+
+    final covers = await PageSnapshotCache.instance.getAllCategoryCovers('jm');
+    expect(covers['doujin'], 'https://cdn.example.com/c42.jpg');
+  });
+}

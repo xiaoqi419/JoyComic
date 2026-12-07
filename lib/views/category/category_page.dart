@@ -3,7 +3,6 @@ library;
 
 import 'dart:async';
 
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:joycomic/theme/app_theme_context.dart';
@@ -11,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
+import '../../foundation/page_snapshot_cache.dart';
 import '../../foundation/source_session_notifier.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_radius.dart';
@@ -19,6 +19,7 @@ import '../../theme/app_shadows.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
 import '../common/source_content_models.dart';
+import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
 
 String buildCategoryContentLocation({
@@ -47,7 +48,10 @@ class CategoryPage extends StatefulWidget {
 }
 
 class _CategoryPageState extends State<CategoryPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   late final List<ComicSource> _sources;
   TabController? _tabController;
   int _activeIndex = 0;
@@ -87,6 +91,7 @@ class _CategoryPageState extends State<CategoryPage>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     if (_sources.isEmpty) {
       return Scaffold(
         backgroundColor: context.pageBackground,
@@ -281,6 +286,7 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
     with AutomaticKeepAliveClientMixin {
   final ScrollController _scrollController = ScrollController();
   List<SourceCategory> _categories = const [];
+  final Map<String, String> _resolvedCovers = <String, String>{};
   bool _loading = true;
   bool _refreshing = false;
   String? _error;
@@ -319,6 +325,12 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
       _error = null;
     });
     try {
+      final cachedCovers = await PageSnapshotCache.instance.getAllCategoryCovers(
+        widget.source.key,
+      );
+      if (mounted && cachedCovers.isNotEmpty) {
+        _resolvedCovers.addAll(cachedCovers);
+      }
       final response = await widget.source.loadSourceCategories!();
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
@@ -328,6 +340,9 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
           _categories = response.data;
         }
       });
+      if (!response.error && response.data.isNotEmpty) {
+        unawaited(_resolveMissingCovers(generation));
+      }
     } catch (error) {
       if (mounted && generation == _loadGeneration) {
         setState(() => _error = error.toString());
@@ -338,6 +353,67 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
           _loading = false;
           _refreshing = false;
         });
+      }
+    }
+  }
+
+  Future<void> _resolveMissingCovers(int generation) async {
+    final loader = widget.source.loadSourceContent;
+    if (loader == null) return;
+    if (widget.source.requiresLoginForBrowsing && !widget.source.isLogin) {
+      return;
+    }
+    final pending = _categories
+        .where(
+          (cat) =>
+              (cat.cover == null || cat.cover!.trim().isEmpty) &&
+              (_resolvedCovers[cat.key]?.isEmpty ?? true),
+        )
+        .take(16)
+        .toList(growable: false);
+    if (pending.isEmpty) return;
+
+    const concurrency = 2;
+    for (var start = 0; start < pending.length; start += concurrency) {
+      if (!mounted || generation != _loadGeneration) return;
+      final end = (start + concurrency).clamp(0, pending.length);
+      final batch = pending.sublist(start, end);
+      var anyUpdated = false;
+      await Future.wait([
+        for (final cat in batch)
+          () async {
+            try {
+              final res = await loader(
+                SourceContentQuery(
+                  categoryKey: cat.key,
+                  param: cat.param,
+                  page: 1,
+                ),
+              );
+              if (!mounted || generation != _loadGeneration) return;
+              if (res.error) return;
+              for (final comic in res.data.comics) {
+                final cover = comic.cover.trim();
+                if (cover.isNotEmpty) {
+                  _resolvedCovers[cat.key] = cover;
+                  anyUpdated = true;
+                  unawaited(
+                    PageSnapshotCache.instance.saveCategoryCover(
+                      widget.source.key,
+                      cat.key,
+                      cover,
+                    ),
+                  );
+                  break;
+                }
+              }
+            } catch (_) {
+              // Keep editorial monogram placeholder if cover lookup fails.
+            }
+          }(),
+      ]);
+      if (anyUpdated && mounted && generation == _loadGeneration) {
+        setState(() {});
       }
     }
   }
@@ -396,6 +472,7 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
           return _CategoryGridItem(
             source: widget.source,
             category: category,
+            resolvedCover: _resolvedCovers[category.key],
             onTap: () => context.push(
               buildCategoryContentLocation(
                 sourceKey: widget.source.key,
@@ -413,16 +490,21 @@ class _CategoryGridItem extends StatelessWidget {
   const _CategoryGridItem({
     required this.source,
     required this.category,
+    this.resolvedCover,
     required this.onTap,
   });
 
   final ComicSource source;
   final SourceCategory category;
+  final String? resolvedCover;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final cover = category.cover?.trim();
+    final rawCover = category.cover?.trim();
+    final cover = (rawCover != null && rawCover.isNotEmpty)
+        ? rawCover
+        : resolvedCover?.trim();
     final config = cover == null || cover.isEmpty
         ? null
         : source.getThumbnailLoadingConfig?.call(cover);
@@ -448,15 +530,19 @@ class _CategoryGridItem extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: requestUrl == null || requestUrl.isEmpty
                   ? _CategoryPlaceholder(title: category.title)
-                  : CachedNetworkImage(
-                      imageUrl: requestUrl,
-                      httpHeaders: headers,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 300,
-                      placeholder: (_, __) =>
-                          _CategoryPlaceholder(title: category.title),
-                      errorBuilder: (_, __, ___) =>
-                          _CategoryPlaceholder(title: category.title),
+                  : LayoutBuilder(
+                      builder: (context, constraints) => ComicCover(
+                        url: requestUrl,
+                        width: constraints.maxWidth,
+                        aspectRatio: 1,
+                        radius: 0,
+                        elevation: false,
+                        border: false,
+                        headers: <String, dynamic>{
+                          if (headers != null) 'headers': headers,
+                        },
+                        placeholder: _CategoryPlaceholder(title: category.title),
+                      ),
                     ),
             ),
           ),
@@ -479,15 +565,39 @@ class _CategoryPlaceholder extends StatelessWidget {
 
   final String title;
 
+  String _monogram(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return '#';
+    final chars = trimmed.runes.take(2).toList();
+    return String.fromCharCodes(chars).toUpperCase();
+  }
+
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: context.semanticColors.surfaceMuted,
     child: Center(
-      child: Icon(
-        Icons.collections_bookmark_rounded,
-        size: 38,
-        color: context.colorScheme.primary,
-        semanticLabel: '$title 分类图片',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: context.colorScheme.primaryContainer,
+              borderRadius: AppRadius.brMd,
+            ),
+            child: Text(
+              _monogram(title),
+              style: AppTypography.section(context).copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: context.colorScheme.onPrimaryContainer,
+              ),
+              semanticsLabel: '$title 分类图片',
+            ),
+          ),
+        ],
       ),
     ),
   );

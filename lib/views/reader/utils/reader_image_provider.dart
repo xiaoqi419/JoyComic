@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../foundation/disk_image_cache.dart';
 import '../../../foundation/jm_image_recombine.dart';
 import '../../../foundation/log.dart';
 import '../../../network/jm/jm_image.dart';
@@ -333,6 +334,10 @@ class ReaderNetworkImageProvider
     ReaderNetworkImageProvider key,
     StreamController<ImageChunkEvent> chunkEvents,
   ) async {
+    final diskCached = await DiskImageCache.instance.read(key.cacheKey);
+    if (diskCached != null && _looksLikeImage(diskCached)) {
+      return diskCached;
+    }
     if (!isJmImageUrl(key.url)) return _fetchCandidates(key, chunkEvents);
     return jmImageHealth.singleFlight(
       'reader:${key.cacheKey}',
@@ -383,6 +388,7 @@ class ReaderNetworkImageProvider
               'cache=${ReaderDiagnostics.cacheKeySummary(key.cacheKey)} '
               'len=${payload.length} magic=${_magic(payload)}',
         );
+        unawaited(DiskImageCache.instance.write(key.cacheKey, payload));
         return payload;
       } catch (error, stackTrace) {
         final sanitized = ReaderDiagnostics.sanitizeCaughtError(

@@ -59,6 +59,7 @@ class AppData {
   set enableDynamicColor(bool v) => prefs.setBool('enableDynamicColor', v);
 
   ThemeMode get themeMode => _themeMode;
+  SharedPreferences? get prefsOrNull => _storeReady ? prefs : null;
   String get homeDefaultSource => _homeDefaultSource;
   bool get autoCheckIn => _autoCheckIn;
   bool get checkedInToday => _lastCheckInDate == _todayStamp();

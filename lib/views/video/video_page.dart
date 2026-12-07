@@ -1,4 +1,4 @@
-/// JM video browsing page backed by the dedicated video API.
+/// JM video browsing page — editorial pill pools & 16:9 widescreen cards.
 library;
 
 import 'package:flutter/material.dart';
@@ -8,8 +8,11 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import '../../network/jm/jm_headers.dart';
 import '../../network/jm/jm_network.dart';
 import '../../network/res.dart';
-import '../../theme/app_spacing.dart';
+import '../../theme/app_motion.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 
 typedef JmVideoLoader =
     Future<Res<({List<JmVideoItem> items, int total})>> Function({
@@ -28,8 +31,7 @@ class VideoPage extends StatefulWidget {
   State<VideoPage> createState() => _VideoPageState();
 }
 
-class _VideoPageState extends State<VideoPage>
-    with SingleTickerProviderStateMixin {
+class _VideoPageState extends State<VideoPage> {
   static const _tabs = <({String label, String type, String query})>[
     (label: '全部', type: '', query: ''),
     (label: '小电影', type: 'movie', query: ''),
@@ -39,10 +41,7 @@ class _VideoPageState extends State<VideoPage>
     (label: '精选', type: 'movie_exclude', query: ''),
   ];
 
-  late final TabController _tab = TabController(
-    length: _tabs.length,
-    vsync: this,
-  );
+  int _tabIndex = 0;
   final _search = TextEditingController();
   String _dirtSubCategory = jmDirtSubCategories.first.key;
   List<JmVideoItem> _items = const <JmVideoItem>[];
@@ -58,9 +57,12 @@ class _VideoPageState extends State<VideoPage>
   @override
   void initState() {
     super.initState();
-    _tab.addListener(() {
-      if (!_tab.indexIsChanging) _reload();
-    });
+    _reload();
+  }
+
+  void _selectTab(int index) {
+    if (_tabIndex == index) return;
+    setState(() => _tabIndex = index);
     _reload();
   }
 
@@ -107,7 +109,7 @@ class _VideoPageState extends State<VideoPage>
   }
 
   Future<Res<({List<JmVideoItem> items, int total})>> _loadPage(int page) {
-    final tab = _tabs[_tab.index];
+    final tab = _tabs[_tabIndex];
     final typedQuery = _search.text.trim();
     return _loader(
       page: page,
@@ -119,69 +121,210 @@ class _VideoPageState extends State<VideoPage>
 
   @override
   void dispose() {
-    _tab.dispose();
     _search.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final activeTab = _tabs[_tab.index];
+    final activeTab = _tabs[_tabIndex];
+    final scheme = context.colorScheme;
     return Scaffold(
       backgroundColor: context.pageBackground,
-      appBar: AppBar(
-        title: const Text('影视'),
-        backgroundColor: context.pageBackground,
-        bottom: TabBar(
-          controller: _tab,
-          isScrollable: true,
-          tabs: <Tab>[for (final tab in _tabs) Tab(text: tab.label)],
-        ),
-      ),
-      body: Column(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: TextField(
-              key: const Key('video-search-field'),
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _reload(),
-              decoration: InputDecoration(
-                hintText: '搜索影视',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: IconButton(
-                  onPressed: _reload,
-                  icon: const Icon(Icons.refresh),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: <Widget>[
+            // Editorial header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.sm,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.xs,
+              ),
+              child: Row(
+                children: <Widget>[
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    tooltip: '返回',
+                  ),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text('影视', style: AppTypography.section(context)),
+                        Text(
+                          '即时签发 HLS 播放链路',
+                          style: AppTypography.meta(context).copyWith(
+                            color: context.secondaryTextColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.successColor.withValues(alpha: 0.14),
+                      borderRadius: AppRadius.pill(24),
+                    ),
+                    child: Text(
+                      '免缓存直连',
+                      style: AppTypography.meta(context).copyWith(
+                        color: context.successColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Pill search input
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
+                AppSpacing.sm,
+              ),
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: context.elevatedSurfaceColor,
+                  borderRadius: AppRadius.pill(44),
+                  border: Border.all(color: context.hairlineBorderColor),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: context.tertiaryTextColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('video-search-field'),
+                        controller: _search,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _reload(),
+                        decoration: const InputDecoration(
+                          hintText: '搜索影视',
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _reload,
+                      icon: Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: context.secondaryTextColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-          if (activeTab.type == 'dirt')
-            SizedBox(
-              height: 44,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                itemCount: jmDirtSubCategories.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (_, index) {
-                  final sub = jmDirtSubCategories[index];
-                  return ChoiceChip(
-                    key: ValueKey<String>('dirt-sub-${sub.key}'),
-                    label: Text(sub.label),
-                    selected: _dirtSubCategory == sub.key,
-                    onSelected: (selected) {
-                      if (!selected || _dirtSubCategory == sub.key) return;
-                      setState(() => _dirtSubCategory = sub.key);
-                      _reload();
-                    },
-                  );
-                },
+            // Segmented pool tabs
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: context.elevatedSurfaceColor,
+                  borderRadius: AppRadius.brLg,
+                  border: Border.all(
+                    color: context.hairlineBorderColor,
+                    width: 0.6,
+                  ),
+                ),
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _tabs.length,
+                  itemBuilder: (context, index) {
+                    final selected = index == _tabIndex;
+                    return GestureDetector(
+                      onTap: () => _selectTab(index),
+                      child: AnimatedContainer(
+                        duration: AppMotion.quick,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? context.surfaceColor
+                              : context.elevatedSurfaceColor.withValues(
+                                  alpha: 0,
+                                ),
+                          borderRadius: AppRadius.brMd,
+                        ),
+                        child: Text(
+                          _tabs[index].label,
+                          style: AppTypography.meta(context).copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: selected
+                                ? context.primaryTextColor
+                                : context.secondaryTextColor,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
-          Expanded(child: _buildBody()),
-        ],
+            if (activeTab.type == 'dirt')
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
+                    itemCount: jmDirtSubCategories.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, index) {
+                      final sub = jmDirtSubCategories[index];
+                      final selected = _dirtSubCategory == sub.key;
+                      return ChoiceChip(
+                        key: ValueKey<String>('dirt-sub-${sub.key}'),
+                        label: Text(sub.label),
+                        selected: selected,
+                        selectedColor: scheme.primary,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          color: selected
+                              ? scheme.onPrimary
+                              : context.secondaryTextColor,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (picked) {
+                          if (!picked || _dirtSubCategory == sub.key) return;
+                          setState(() => _dirtSubCategory = sub.key);
+                          _reload();
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+            Expanded(child: _buildBody()),
+          ],
+        ),
       ),
     );
   }
@@ -199,7 +342,7 @@ class _VideoPageState extends State<VideoPage>
         ),
       );
     }
-    final activeTabType = _tabs[_tab.index].type;
+    final activeTabType = _tabs[_tabIndex].type;
     return RefreshIndicator(
       onRefresh: _reload,
       child: CustomScrollView(
@@ -211,8 +354,8 @@ class _VideoPageState extends State<VideoPage>
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
                 crossAxisSpacing: AppSpacing.sm,
-                mainAxisSpacing: AppSpacing.sm,
-                childAspectRatio: 0.78,
+                mainAxisSpacing: AppSpacing.md,
+                childAspectRatio: 1.02,
               ),
               itemCount: _items.length,
               itemBuilder: (_, index) => _VideoCard(
@@ -276,57 +419,84 @@ class _VideoCard extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Expanded(
-              child: item.photo.isEmpty
-                  ? ColoredBox(
-                      color: context.colorScheme.surfaceContainerHighest,
-                      child: const Icon(Icons.movie_outlined),
-                    )
-                  : Image.network(
-                      item.photo,
-                      headers: imageHeaders(),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => ColoredBox(
-                        color: context.colorScheme.surfaceContainerHighest,
-                        child: const Icon(Icons.broken_image_outlined),
-                      ),
-                    ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      borderRadius: AppRadius.brMd,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: AppRadius.brMd,
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
                 children: <Widget>[
-                  Text(
-                    item.title,
-                    maxLines: subtitle.isEmpty ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  if (subtitle.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
+                  item.photo.isEmpty
+                      ? ColoredBox(
+                          color: context.elevatedSurfaceColor,
+                          child: Icon(
+                            Icons.movie_outlined,
+                            color: context.tertiaryTextColor,
+                          ),
+                        )
+                      : Image.network(
+                          item.photo,
+                          headers: imageHeaders(),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => ColoredBox(
+                            color: context.elevatedSurfaceColor,
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              color: context.tertiaryTextColor,
+                            ),
+                          ),
+                        ),
+                  Positioned(
+                    right: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.semanticColors.imageScrimSoft,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
                       child: Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: context.colorScheme.onSurfaceVariant,
+                        item.videoType.isNotEmpty ? item.videoType : 'HLS',
+                        style: AppTypography.meta(context).copyWith(
+                          fontSize: 10,
+                          color: context.onImageColor,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            item.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.cardTitle(context).copyWith(fontSize: 12.5),
+          ),
+          if (subtitle.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.meta(context).copyWith(
+                  fontSize: 11,
+                  color: context.tertiaryTextColor,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

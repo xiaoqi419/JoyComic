@@ -10,12 +10,12 @@ import 'package:joycomic/views/detail/detail_comments_page.dart';
 import 'package:joycomic/views/detail/detail_view_model.dart';
 
 void main() {
-  test('mobile download actions live on the full chapters page only', () {
+  test('download queueing lives in the chapter sheet and full chapters page', () {
     final detail = File('lib/views/detail/detail_page.dart').readAsStringSync();
     final chapters = File(
       'lib/views/detail/detail_chapters_page.dart',
     ).readAsStringSync();
-    expect(detail, isNot(contains('download_rounded')));
+    expect(detail, contains('showChapterDownloadSheet('));
     expect(detail, isNot(contains('DownloadManager')));
     expect(chapters, contains('ChapterGrid('));
     expect(chapters, contains('showChapterDownloadSheet('));
@@ -25,13 +25,17 @@ void main() {
     'recent and full chapter surfaces route thumbnails through the descriptor API',
     () {
       final detail = File('lib/views/detail/detail_page.dart').readAsStringSync();
+      final recent = File(
+        'lib/views/detail/widgets/recent_chapter_strip.dart',
+      ).readAsStringSync();
       final chapters = File(
         'lib/views/detail/detail_chapters_page.dart',
       ).readAsStringSync();
       final thumbnail = File(
         'lib/views/detail/widgets/chapter_thumbnail.dart',
       ).readAsStringSync();
-      expect(detail, contains('loadChapterThumbnailDescriptor'));
+      expect(detail, contains('_DetailChapterGrid'));
+      expect(recent, contains('ChapterThumbnail'));
       expect(chapters, contains('loadChapterThumbnailDescriptor'));
       expect(thumbnail, contains('readerImageProvider'));
       expect(thumbnail, isNot(contains('CachedNetworkImage')));

@@ -33,7 +33,19 @@ class CommentPreview extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('最新评论', style: AppTypography.section(context)),
+              Text('精彩评论', style: AppTypography.section(context)),
+              if (comments.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '(${comments.length})',
+                  style: AppTypography.meta(context).copyWith(
+                    color: context.secondaryTextColor,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ],
               const Spacer(),
               if (canOpenAll && comments.isNotEmpty)
                 Semantics(
@@ -41,7 +53,20 @@ class CommentPreview extends StatelessWidget {
                   label: '全部评论',
                   child: TextButton(
                     onPressed: onOpenAll,
-                    child: const Text('全部评论'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs,
+                      ),
+                      minimumSize: const Size(44, 36),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('全部评论'),
+                        SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, size: 16),
+                      ],
+                    ),
                   ),
                 ),
             ],
