@@ -422,6 +422,39 @@ class DomainDnsResolver {
     unawaited(resolve(key).then((_) {}, onError: (_) {}));
   }
 
+  /// Runs [operation], and if a connection/timeout/TLS failure happens (often
+  /// caused by ISP DNS poisoning), activates DoH/built-in clean-IP bypass for
+  /// [uri.host], resolves a clean IP, and retries once.
+  Future<T> runWithDohRetry<T>(
+    Uri uri,
+    Future<T> Function() operation, {
+    bool enabled = true,
+  }) async {
+    try {
+      return await operation();
+    } on DioException catch (error) {
+      if (!enabled || uri.host.isEmpty) rethrow;
+      final retryable =
+          error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.unknown;
+      if (!retryable) rethrow;
+      final prev = peekPreferredIp(uri.host);
+      if (prev != null && isBypassActiveForTest(uri.host)) {
+        markIpFailed(uri.host, prev);
+      } else {
+        activateBypass(uri.host);
+      }
+      await resolve(uri.host, includeSystem: false, forceRefreshDoh: true);
+      return operation();
+    }
+  }
+
+  bool isBypassActiveForTest(String host) =>
+      _bypassHosts.contains(_norm(host));
+
   Future<List<String>> _resolveViaDoh(
     String host, {
     required bool forceRefresh,

@@ -24,6 +24,12 @@ String createNonce() {
   return uuid.replaceAll('-', '');
 }
 
+String? _cachedDeviceUuid;
+
+/// 进程级持久化设备标识（32 位无连字符 hex，对齐官方 v12.a()）。
+String getPicacgDeviceUuid() =>
+    _cachedDeviceUuid ??= const Uuid().v4().replaceAll('-', '');
+
 /// 计算哔咔请求签名。
 ///
 /// [path] 请求路径（已去除 base url 前缀，如 `comics/...` 或 `comics?page=1`）；
@@ -66,7 +72,7 @@ BaseOptions buildHeaders({
       'time': time,
       'nonce': nonce,
       'app-version': '2.2.1.3.3.4',
-      'app-uuid': 'defaultUuid',
+      'app-uuid': getPicacgDeviceUuid(),
       'image-quality': imageQuality,
       'app-platform': 'android',
       'app-build-version': '45',

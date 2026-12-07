@@ -28,11 +28,14 @@ class JmEndpointHealth {
   JmEndpointHealth({
     DateTime Function()? clock,
     this.baseCooldown = const Duration(seconds: 10),
-  }) : _tracker = HostHealthTracker(
-         clock: clock,
-         baseCooldown: baseCooldown,
-         maxCooldown: const Duration(seconds: 60),
-       );
+    HostHealthTracker? tracker,
+  }) : _tracker =
+           tracker ??
+           HostHealthTracker(
+             clock: clock,
+             baseCooldown: baseCooldown,
+             maxCooldown: const Duration(seconds: 60),
+           );
 
   final Duration baseCooldown;
   final HostHealthTracker _tracker;

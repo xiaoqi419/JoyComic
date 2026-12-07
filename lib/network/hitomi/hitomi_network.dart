@@ -22,7 +22,8 @@ const String _hitomiUserAgent =
 
 class HitomiNetwork {
   HitomiNetwork({Dio? dio, String? baseDomain})
-    : _baseDomain = _normalizeDomain(baseDomain ?? hitomiDefaultBaseDomain),
+    : _usesDefaultDio = dio == null,
+      _baseDomain = _normalizeDomain(baseDomain ?? hitomiDefaultBaseDomain),
       _dio =
           dio ??
           Dio(
@@ -42,6 +43,7 @@ class HitomiNetwork {
   static final HitomiNetwork instance = HitomiNetwork();
 
   final Dio _dio;
+  final bool _usesDefaultDio;
   String _baseDomain;
   HitomiGgResolver? _cachedGg;
   DateTime? _ggFetchedAt;
@@ -70,6 +72,13 @@ class HitomiNetwork {
     'Referer': 'https://hitomi.la/',
   };
 
+  Future<Response<T>> _resilientGet<T>(String url, Options options) =>
+      DomainDnsResolver.instance.runWithDohRetry(
+        Uri.parse(url),
+        () => _dio.get<T>(url, options: options),
+        enabled: _usesDefaultDio,
+      );
+
   Future<Res<({List<int> ids, int maxPage})>> fetchNozomiIds(
     String path, {
     int page = 1,
@@ -82,9 +91,9 @@ class HitomiNetwork {
         ? path
         : 'https://ltn.$_baseDomain/${path.startsWith('/') ? path.substring(1) : path}';
     try {
-      final response = await _dio.get<List<int>>(
+      final response = await _resilientGet<List<int>>(
         url,
-        options: Options(
+        Options(
           responseType: ResponseType.bytes,
           headers: <String, String>{
             'User-Agent': _hitomiUserAgent,
@@ -113,9 +122,9 @@ class HitomiNetwork {
   Future<Res<HitomiComicBrief>> getComicInfoBrief(String id) async {
     final cleanId = extractHitomiId(id);
     try {
-      final response = await _dio.get<String>(
+      final response = await _resilientGet<String>(
         'https://ltn.$_baseDomain/galleryblock/$cleanId.html',
-        options: Options(
+        Options(
           responseType: ResponseType.plain,
           headers: imageHeaders(),
         ),
@@ -158,9 +167,9 @@ class HitomiNetwork {
     final briefRes = await getComicInfoBrief(id);
     if (briefRes.error) return Res.fromErrorRes(briefRes);
     try {
-      final jsRes = await _dio.get<String>(
+      final jsRes = await _resilientGet<String>(
         'https://ltn.$_baseDomain/galleries/$id.js',
-        options: Options(
+        Options(
           responseType: ResponseType.plain,
           headers: imageHeaders(),
         ),
@@ -184,9 +193,9 @@ class HitomiNetwork {
         now.difference(_ggFetchedAt!).inMinutes < 10) {
       return _cachedGg!;
     }
-    final response = await _dio.get<String>(
+    final response = await _resilientGet<String>(
       'https://ltn.$_baseDomain/gg.js',
-      options: Options(
+      Options(
         responseType: ResponseType.plain,
         headers: <String, String>{
           'User-Agent': _hitomiUserAgent,

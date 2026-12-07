@@ -23,7 +23,8 @@ const String nhentaiCloudflareMessage =
 
 class NhentaiNetwork {
   NhentaiNetwork({Dio? dio, String? baseUrl})
-    : _baseUrl = _normalizeBase(baseUrl ?? nhentaiDefaultBaseUrl),
+    : _usesDefaultDio = dio == null,
+      _baseUrl = _normalizeBase(baseUrl ?? nhentaiDefaultBaseUrl),
       _dio =
           dio ??
           Dio(
@@ -40,6 +41,7 @@ class NhentaiNetwork {
   static final NhentaiNetwork instance = NhentaiNetwork();
 
   final Dio _dio;
+  final bool _usesDefaultDio;
   String _baseUrl;
   String _cookieHeader = '';
   String _userAgent = _nhentaiUserAgent;
@@ -88,17 +90,21 @@ class NhentaiNetwork {
 
   Future<Res<String>> _get(String url) async {
     try {
-      final response = await _dio.get<String>(
-        url,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: <String, String>{
-            'User-Agent': _userAgent,
-            'Referer': '$_baseUrl/',
-            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-            if (_cookieHeader.isNotEmpty) 'Cookie': _cookieHeader,
-          },
+      final response = await DomainDnsResolver.instance.runWithDohRetry(
+        Uri.parse(url),
+        () => _dio.get<String>(
+          url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: <String, String>{
+              'User-Agent': _userAgent,
+              'Referer': '$_baseUrl/',
+              'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+              if (_cookieHeader.isNotEmpty) 'Cookie': _cookieHeader,
+            },
+          ),
         ),
+        enabled: _usesDefaultDio,
       );
       final body = response.data ?? '';
       if (isNhentaiCloudflareChallenge(response.statusCode, body)) {

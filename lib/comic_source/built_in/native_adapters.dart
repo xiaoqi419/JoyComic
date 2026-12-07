@@ -10,6 +10,7 @@ import '../../network/jm/jm_image.dart';
 import '../../network/jm/jm_network.dart'
     show JmNetwork, jmBuiltInDomains, jmBuiltInImgUrls;
 import '../../network/nhentai/nhentai_network.dart';
+import '../../network/picacg/picacg_headers.dart' show picacgApiKey;
 import '../../network/picacg/picacg_media.dart';
 import '../../network/picacg/picacg_network.dart'
     show PicacgNetwork, picacgApiHosts, picacgRouteLabels;
@@ -58,12 +59,19 @@ class PicacgSourceAdapter extends ComicSourceAdapter {
             label: picacgRouteLabels[entry.key] ?? '${entry.key} 接口',
             kind: EndpointKind.api,
             probePath: '/init',
+            probeMethod: 'GET',
+            headers: const <String, String>{
+              'accept': 'application/vnd.picacomic.com.v1+json',
+              'api-key': picacgApiKey,
+              'User-Agent': 'okhttp/3.8.1',
+            },
           ),
         for (final entry in picacgRouteFamilies.entries)
           SourceEndpointCandidate(
             url: 'https://storage1.${entry.value}',
             label: '${entry.key} 图床',
             kind: EndpointKind.image,
+            probeMethod: 'GET',
             headers: picacgImageHeaders(),
           ),
       ];
@@ -136,6 +144,8 @@ class JmSourceAdapter extends ComicSourceAdapter {
           label: Uri.tryParse(apiUrl)?.host ?? apiUrl,
           kind: EndpointKind.api,
           probePath: '/setting',
+          probeMethod: 'GET',
+          headers: const <String, String>{'User-Agent': 'Mozilla/5.0'},
         ),
       for (final imgUrl in jmBuiltInImgUrls)
         SourceEndpointCandidate(

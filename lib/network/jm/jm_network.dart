@@ -334,7 +334,13 @@ class JmNetwork {
        _getRequest = getRequest,
        _postRequest = postRequest,
        _credentialStore = credentialStore ?? SourceCredentialStore(),
-       _endpointHealth = endpointHealth ?? JmEndpointHealth(),
+       _endpointHealth =
+           endpointHealth ??
+           (dioFactory == null
+               ? JmEndpointHealth(
+                   tracker: SourceDomainRegistry.instance.apiHealth('jm'),
+                 )
+               : JmEndpointHealth()),
        _cacheInjectedRequests = getRequest == null || requestCache != null,
        _requestCache = requestCache ?? JmRequestCache();
 

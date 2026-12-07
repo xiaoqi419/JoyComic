@@ -22,7 +22,8 @@ const String _ehUserAgent =
 
 class EhNetwork {
   EhNetwork({Dio? dio, String? baseUrl})
-    : _baseUrl = _normalizeBase(baseUrl ?? ehDefaultBaseUrl),
+    : _usesDefaultDio = dio == null,
+      _baseUrl = _normalizeBase(baseUrl ?? ehDefaultBaseUrl),
       _dio =
           dio ??
           Dio(
@@ -39,6 +40,7 @@ class EhNetwork {
   static final EhNetwork instance = EhNetwork();
 
   final Dio _dio;
+  final bool _usesDefaultDio;
   String _baseUrl;
 
   final Map<String, String> _cookies = <String, String>{'nw': '1'};
@@ -135,16 +137,20 @@ class EhNetwork {
 
   Future<Res<String>> _getHtml(String url) async {
     try {
-      final response = await _dio.get<String>(
-        url,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: <String, String>{
-            'User-Agent': _ehUserAgent,
-            'Referer': '$_baseUrl/',
-            'Cookie': _cookieHeaderValue(),
-          },
+      final response = await DomainDnsResolver.instance.runWithDohRetry(
+        Uri.parse(url),
+        () => _dio.get<String>(
+          url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: <String, String>{
+              'User-Agent': _ehUserAgent,
+              'Referer': '$_baseUrl/',
+              'Cookie': _cookieHeaderValue(),
+            },
+          ),
         ),
+        enabled: _usesDefaultDio,
       );
       final body = response.data;
       if (body == null || body.isEmpty) {

@@ -43,17 +43,17 @@ String? decryptAes256EcbBootstrapPayload(
   String rawPayload,
   String keySecret,
 ) {
-  final trimmed = rawPayload.trim();
-  if (trimmed.isEmpty) return null;
+  final stripped = rawPayload.replaceAll('\ufeff', '').trim();
+  if (stripped.isEmpty) return null;
 
   Uint8List? cipherBytes;
   try {
     cipherBytes = Uint8List.fromList(
-      base64Decode(trimmed.replaceAll(RegExp(r'\s+'), '')),
+      base64Decode(stripped.replaceAll(RegExp(r'\s+'), '')),
     );
   } catch (_) {
     // Allow Latin-1 binary payloads passed directly as bytes-in-string.
-    final codeUnits = trimmed.codeUnits;
+    final codeUnits = stripped.codeUnits;
     if (codeUnits.every((c) => c <= 0xff) && codeUnits.length % 16 == 0) {
       cipherBytes = Uint8List.fromList(codeUnits);
     }
@@ -133,9 +133,12 @@ List<String> parseDiscoveredEndpointUrls(Object? decoded) {
     }
     if (node is Map) {
       const preferredKeys = <String>[
+        'Setting',
+        'setting',
         'Server',
         'server',
         'servers',
+        'jm3_Server',
         'domains',
         'domain',
         'urls',

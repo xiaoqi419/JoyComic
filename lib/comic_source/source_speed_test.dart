@@ -33,6 +33,7 @@ class SourceEndpointCandidate {
     required this.label,
     required this.kind,
     this.probePath = '/',
+    this.probeMethod = 'HEAD',
     this.headers = const <String, String>{},
   });
 
@@ -40,6 +41,7 @@ class SourceEndpointCandidate {
   final String label;
   final EndpointKind kind;
   final String probePath;
+  final String probeMethod;
   final Map<String, String> headers;
 }
 
@@ -163,16 +165,20 @@ class SourceSpeedTester {
     final targetUri = candidate.probePath.trim().isEmpty
         ? baseUri
         : baseUri.resolve(candidate.probePath.trim());
+    final method = candidate.probeMethod.trim().isEmpty
+        ? 'HEAD'
+        : candidate.probeMethod.trim().toUpperCase();
     final stopwatch = Stopwatch()..start();
     try {
       Response<dynamic> response = await _dio.request<dynamic>(
         targetUri.toString(),
         options: Options(
-          method: 'HEAD',
+          method: method,
           headers: candidate.headers.isEmpty ? null : candidate.headers,
+          responseType: method == 'GET' ? ResponseType.stream : null,
         ),
       );
-      if (response.statusCode == 405) {
+      if (method == 'HEAD' && response.statusCode == 405) {
         response = await _dio.request<dynamic>(
           targetUri.toString(),
           options: Options(

@@ -24,7 +24,8 @@ const String _htmangaUserAgent =
 
 class HtmangaNetwork {
   HtmangaNetwork({Dio? dio, String? baseUrl})
-    : _baseUrl = _normalizeBase(baseUrl ?? htmangaDefaultBaseUrl),
+    : _usesDefaultDio = dio == null,
+      _baseUrl = _normalizeBase(baseUrl ?? htmangaDefaultBaseUrl),
       _cookieJar = dio == null ? CookieJar() : null,
       _dio =
           dio ??
@@ -45,6 +46,7 @@ class HtmangaNetwork {
   static final HtmangaNetwork instance = HtmangaNetwork();
 
   final Dio _dio;
+  final bool _usesDefaultDio;
   final CookieJar? _cookieJar;
   String _baseUrl;
 
@@ -70,12 +72,16 @@ class HtmangaNetwork {
 
   Future<Res<String>> _get(String url) async {
     try {
-      final response = await _dio.get<String>(
-        url,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: <String, String>{'User-Agent': _htmangaUserAgent},
+      final response = await DomainDnsResolver.instance.runWithDohRetry(
+        Uri.parse(url),
+        () => _dio.get<String>(
+          url,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: <String, String>{'User-Agent': _htmangaUserAgent},
+          ),
         ),
+        enabled: _usesDefaultDio,
       );
       final body = response.data;
       if (body == null) return const Res.error('响应内容为空');

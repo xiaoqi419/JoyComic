@@ -111,12 +111,17 @@ void main() {
   });
 
   test('EncryptedBootstrapDiscovery decrypts AES-256-ECB routes and merges into registry', () async {
-    final encrypted = _encryptAes256EcbBase64(
+    final cipherB64 = _encryptAes256EcbBase64(
       jsonEncode(<String, dynamic>{
+        'Setting': <String>['www.dynamic-route1.club'],
         'Server': <String>['www.dynamic-route1.club', 'www.dynamic-route2.me'],
+        'jm3_Server': <List<String>>[
+          <String>['www.dynamic-route3.net', '线路'],
+        ],
       }),
       domainSecretString,
     );
+    final encrypted = '\ufeff$cipherB64';
     final discovery = EncryptedBootstrapDiscovery(
       fetcher: (_) async => encrypted,
     );
@@ -130,6 +135,7 @@ void main() {
     expect(discovered, <String>[
       'https://www.dynamic-route1.club',
       'https://www.dynamic-route2.me',
+      'https://www.dynamic-route3.net',
     ]);
 
     const jmAdapter = JmSourceAdapter();
@@ -138,8 +144,22 @@ void main() {
       containsAll(<String>[
         'https://www.dynamic-route1.club',
         'https://www.dynamic-route2.me',
+        'https://www.dynamic-route3.net',
       ]),
     );
+  });
+
+  test('PicacgSourceAdapter API probes include accept header and GET method', () {
+    const adapter = PicacgSourceAdapter();
+    final apiCandidates = adapter.endpointCandidates
+        .where((c) => c.kind == EndpointKind.api)
+        .toList();
+    expect(apiCandidates, hasLength(7));
+    for (final c in apiCandidates) {
+      expect(c.probeMethod, 'GET');
+      expect(c.probePath, '/init');
+      expect(c.headers['accept'], 'application/vnd.picacomic.com.v1+json');
+    }
   });
 
   test('Picacg exposes all 7 routes, fails over automatically, and generates 7-domain media fallbacks', () async {
