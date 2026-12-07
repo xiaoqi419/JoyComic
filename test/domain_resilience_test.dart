@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/comic_source/built_in/native_adapters.dart';
+import 'package:joycomic/comic_source/built_in/picacg.dart';
 import 'package:joycomic/comic_source/comic_source.dart';
 import 'package:joycomic/comic_source/domain_discovery.dart';
 import 'package:joycomic/comic_source/source_adapter.dart';
@@ -20,7 +21,9 @@ import 'package:joycomic/network/picacg/picacg_network.dart';
 import 'package:joycomic/network/res.dart';
 import 'package:joycomic/network/source_state.dart';
 import 'package:joycomic/views/common/source_content_models.dart';
+import 'package:joycomic/views/common/widgets/comic_cover.dart';
 import 'package:joycomic/views/home/home_page.dart';
+import 'package:joycomic/views/reader/utils/reader_image_provider.dart';
 import 'package:joycomic/views/settings/source_settings_page.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/block/aes.dart';
@@ -398,6 +401,78 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('内容加载失败'), findsNothing);
     expect(find.text('Test Comic Title'), findsOneWidget);
+  });
+
+  test('extractCoverHttpHeaders unwraps nested source loading configs cleanly', () {
+    final nestedConfig = <String, dynamic>{
+      'url': 'https://ehgt.org/t/123.jpg',
+      'cacheKey': 'eh_cover|123',
+      'fallbackUrls': <String>['https://exhentai.org/t/123.jpg'],
+      'headers': <String, dynamic>{
+        'Referer': 'https://e-hentai.org/',
+        'User-Agent': 'CustomUA',
+        'nested': <String, String>{'ignore': 'map'},
+      },
+    };
+    final unwrapped = extractCoverHttpHeaders(nestedConfig);
+    expect(unwrapped, <String, String>{
+      'Referer': 'https://e-hentai.org/',
+      'User-Agent': 'CustomUA',
+    });
+
+    final flatHeaders = extractCoverHttpHeaders(<String, dynamic>{
+      'url': 'https://example.com/a.jpg',
+      'Referer': 'https://hitomi.la/',
+      'Accept': 'image/webp',
+    });
+    expect(flatHeaders, <String, String>{
+      'Referer': 'https://hitomi.la/',
+      'Accept': 'image/webp',
+    });
+
+    final provider = resolveCoverImageProvider(
+      url: 'https://ehgt.org/t/123.jpg',
+      configOrHeaders: nestedConfig,
+    );
+    expect(provider, isA<ReaderNetworkImageProvider>());
+    final readerProvider = provider as ReaderNetworkImageProvider;
+    expect(readerProvider.url, 'https://ehgt.org/t/123.jpg');
+    expect(readerProvider.cacheKey, 'eh_cover|123');
+    expect(readerProvider.fallbackUrls, <String>['https://exhentai.org/t/123.jpg']);
+    expect(readerProvider.headers, <String, String>{
+      'Referer': 'https://e-hentai.org/',
+      'User-Agent': 'CustomUA',
+    });
+  });
+
+  test('PicACG cover config and ReaderNetworkImageProvider keep cache key across mirror shifts', () {
+    final picacg = buildPicacgSource();
+    const rawCoverUrl = 'https://storage1.picacomic.com/static/abc123.jpg';
+    final config = picacg.getThumbnailLoadingConfig!(rawCoverUrl);
+
+    expect(config['cacheKey'], 'picacg_cover|/static/abc123.jpg');
+    expect(config['headers'], picacgImageHeaders());
+    final fallbacks = config['fallbackUrls'] as List<String>;
+    expect(fallbacks.length, picacgRouteFamilies.length - 1);
+    expect(fallbacks.any((u) => u.contains('part26.art/static/abc123.jpg')), isTrue);
+
+    final before = resolveCoverImageProvider(
+      url: rawCoverUrl,
+      configOrHeaders: config,
+    ) as ReaderNetworkImageProvider;
+
+    // Simulate reader switching preferred shared-media mirror while reading chapters.
+    final sharedHealth = SourceDomainRegistry.instance.imageHealth('shared-media');
+    sharedHealth.recordSuccess('https://storage1.part26.art/static/chapter_page.jpg');
+
+    final after = resolveCoverImageProvider(
+      url: 'https://storage1.part26.art/static/abc123.jpg',
+      configOrHeaders: config,
+    ) as ReaderNetworkImageProvider;
+
+    expect(after.cacheKey, before.cacheKey);
+    expect(after, equals(before));
+    expect(after.hashCode, before.hashCode);
   });
 }
 

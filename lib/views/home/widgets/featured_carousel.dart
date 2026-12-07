@@ -1,7 +1,6 @@
 /// Featured home carousel powered by `carousel_slider`.
 library;
 
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
@@ -12,6 +11,7 @@ import '../../../theme/app_radius.dart';
 import '../../../theme/app_shadows.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
+import '../../common/widgets/comic_cover.dart';
 
 class FeaturedCarousel extends StatefulWidget {
   const FeaturedCarousel({
@@ -138,12 +138,21 @@ class _FeaturedCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (item.coverUrl.isNotEmpty)
-                  CachedNetworkImage(
-                    imageUrl: item.coverUrl,
-                    httpHeaders: item.headers?.cast<String, String>(),
+                  Image(
+                    image: ResizeImage.resizeIfNeeded(
+                      480,
+                      null,
+                      resolveCoverImageProvider(
+                        url: item.coverUrl,
+                        configOrHeaders: item.headers,
+                      ),
+                    ),
                     fit: BoxFit.cover,
-                    placeholder: (_, __) =>
-                        ColoredBox(color: context.elevatedSurfaceColor),
+                    gaplessPlayback: true,
+                    frameBuilder: (context, child, frame, sync) {
+                      if (sync || frame != null) return child;
+                      return ColoredBox(color: context.elevatedSurfaceColor);
+                    },
                     errorBuilder: (_, __, ___) => _fallback(context),
                   )
                 else

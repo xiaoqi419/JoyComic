@@ -126,7 +126,17 @@ String? _picacgMediaUrl(Object? value) {
   final fileServer = jsonString(media['fileServer']).trim();
   final path = jsonString(media['path']).trim();
   if (fileServer.isEmpty || path.isEmpty) return null;
-  return normalizePicacgMediaUrl('$fileServer/static/$path');
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return normalizePicacgMediaUrl(path);
+  }
+  final cleanServer = fileServer.endsWith('/')
+      ? fileServer.substring(0, fileServer.length - 1)
+      : fileServer;
+  var cleanPath = path.startsWith('/') ? path.substring(1) : path;
+  if (cleanPath.startsWith('static/')) {
+    cleanPath = cleanPath.substring('static/'.length);
+  }
+  return normalizePicacgMediaUrl('$cleanServer/static/$cleanPath');
 }
 
 Res<CommentPageData> parsePicacgCommentPage(

@@ -10,6 +10,7 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
+import '../../comic_source/source_speed_test.dart';
 import '../../foundation/log.dart';
 import '../../foundation/page_snapshot_cache.dart';
 import '../../foundation/source_session_notifier.dart';
@@ -300,6 +301,9 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
   void initState() {
     super.initState();
     SourceSessionNotifier.instance.addListener(_onSourceSessionChanged);
+    SourceSpeedTester.instance.endpointUpdates.addListener(
+      _onEndpointUpdated,
+    );
     _load();
   }
 
@@ -310,9 +314,24 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
     unawaited(_load());
   }
 
+  void _onEndpointUpdated() {
+    if (!mounted) return;
+    if (!SourceSpeedTester.instance.lastUpdatedSourceKeys.contains(
+      widget.source.key,
+    )) {
+      return;
+    }
+    if (_categories.isEmpty || _error != null) {
+      unawaited(_load());
+    }
+  }
+
   @override
   void dispose() {
     SourceSessionNotifier.instance.removeListener(_onSourceSessionChanged);
+    SourceSpeedTester.instance.endpointUpdates.removeListener(
+      _onEndpointUpdated,
+    );
     _scrollController.dispose();
     super.dispose();
   }
@@ -370,11 +389,11 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
               (cat.cover == null || cat.cover!.trim().isEmpty) &&
               (_resolvedCovers[cat.key]?.isEmpty ?? true),
         )
-        .take(16)
+        .take(48)
         .toList(growable: false);
     if (pending.isEmpty) return;
 
-    const concurrency = 2;
+    const concurrency = 3;
     for (var start = 0; start < pending.length; start += concurrency) {
       if (!mounted || generation != _loadGeneration) return;
       final end = (start + concurrency).clamp(0, pending.length);
@@ -517,7 +536,6 @@ class _CategoryGridItem extends StatelessWidget {
     final requestUrl = config?['url'] is String
         ? config!['url'] as String
         : cover;
-    final headers = _stringHeaders(config?['headers'] ?? config);
 
     return InkWell(
       key: ValueKey('category-${source.key}-${category.key}'),
@@ -544,9 +562,7 @@ class _CategoryGridItem extends StatelessWidget {
                         radius: 0,
                         elevation: false,
                         border: false,
-                        headers: <String, dynamic>{
-                          if (headers != null) 'headers': headers,
-                        },
+                        headers: config,
                         placeholder: _CategoryPlaceholder(title: category.title),
                       ),
                     ),
@@ -607,20 +623,4 @@ class _CategoryPlaceholder extends StatelessWidget {
       ),
     ),
   );
-}
-
-Map<String, String>? _stringHeaders(Object? value) {
-  if (value is! Map) return null;
-  final headers = <String, String>{};
-  for (final entry in value.entries) {
-    if (entry.key is String && entry.value != null) {
-      if (entry.key == 'url' ||
-          entry.key == 'cacheKey' ||
-          entry.key == 'method') {
-        continue;
-      }
-      headers[entry.key as String] = entry.value.toString();
-    }
-  }
-  return headers.isEmpty ? null : headers;
 }

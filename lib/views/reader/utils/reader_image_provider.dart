@@ -351,7 +351,17 @@ class ReaderNetworkImageProvider
     if (diskCached != null && _looksLikeImage(diskCached)) {
       return diskCached;
     }
-    if (!isJmImageUrl(key.url)) return _fetchCandidates(key, chunkEvents);
+    if (!isJmImageUrl(key.url)) {
+      if (key.cacheKey.isEmpty) {
+        return _fetchCandidates(key, chunkEvents);
+      }
+      return SourceDomainRegistry.instance
+          .imageHealth('shared-media')
+          .singleFlight(
+            'reader:${key.cacheKey}',
+            () => _fetchCandidates(key, chunkEvents),
+          );
+    }
     return jmImageHealth.singleFlight(
       'reader:${key.cacheKey}',
       () => _fetchCandidates(key, chunkEvents),
@@ -634,14 +644,18 @@ class ReaderNetworkImageProvider
   bool operator ==(Object other) =>
       other is ReaderNetworkImageProvider &&
       other.cacheKey == cacheKey &&
-      listEquals(other._urls, _urls) &&
+      other.bytesTransformer == bytesTransformer &&
       mapEquals(other.headers, headers);
 
   @override
   int get hashCode => Object.hash(
     cacheKey,
-    Object.hashAll(_urls),
-    Object.hashAll(headers?.entries ?? const []),
+    bytesTransformer,
+    headers == null
+        ? null
+        : Object.hashAllUnordered(
+            headers!.entries.map((e) => Object.hash(e.key, e.value)),
+          ),
   );
 }
 

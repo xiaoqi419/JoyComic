@@ -317,8 +317,8 @@ ComicSource buildPicacgSource({
       if (res.error) return Res(null, errorMessage: res.errorMessage);
       return Res(res.data);
     },
-    // 哔咔媒体：当前首选域优先 + 其余 6 条分流/官方域名健康排序 fallback；浏览器 UA。
-    // 不注入 API 签名头或 Connection；cacheKey 按 path 去 host。
+    // 哔咔媒体与封面：当前首选域优先 + 其余 6 条分流/官方域名健康排序 fallback；浏览器 UA。
+    // 不注入 API 签名头或 Connection；cacheKey 按 path 去 host 以便全站复用磁盘缓存。
     getImageLoadingConfig: (imageKey, comicId, epId) {
       final primary = normalizePicacgMediaUrl(imageKey);
       final fallbacks = picacgMediaFallbackUrls(
@@ -334,7 +334,20 @@ ComicSource buildPicacgSource({
         if (fallbacks.isNotEmpty) 'fallbackUrls': fallbacks,
       };
     },
-    getThumbnailLoadingConfig: null,
+    getThumbnailLoadingConfig: (imageKey) {
+      final primary = normalizePicacgMediaUrl(imageKey);
+      final fallbacks = picacgMediaFallbackUrls(
+        imageKey,
+        excludeUrl: primary,
+        health: SourceDomainRegistry.instance.imageHealth('picacg'),
+      );
+      return <String, dynamic>{
+        'url': primary,
+        'cacheKey': picacgCoverCacheKey(imageKey),
+        'headers': picacgImageHeaders(),
+        if (fallbacks.isNotEmpty) 'fallbackUrls': fallbacks,
+      };
+    },
     // 收藏。
     favoriteData: FavoriteData.named(
       load: (page, [folder]) async {

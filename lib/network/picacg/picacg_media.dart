@@ -31,6 +31,28 @@ Map<String, String> picacgImageHeaders() => <String, String>{
 /// Preferred PicACG media host family key (default `'go2778'`).
 String picacgPreferredMediaDomain = 'go2778';
 
+/// Whether [url] points to a known PicACG media host (`picacomic`, `go2778`,
+/// or `part26.*`).
+bool isPicacgMediaUrl(String url) {
+  final value = url.trim().toLowerCase();
+  if (value.isEmpty) return false;
+  final host = Uri.tryParse(value)?.host ?? value;
+  for (final domain in picacgRouteFamilies.values) {
+    if (host == domain || host.endsWith('.$domain')) return true;
+  }
+  return false;
+}
+
+/// Host-agnostic cache key so all 7 PicACG mirror hosts share one cache entry.
+String picacgCoverCacheKey(String url) {
+  final trimmed = url.trim();
+  final parsed = Uri.tryParse(trimmed);
+  final path = (parsed != null && parsed.path.isNotEmpty)
+      ? parsed.path
+      : trimmed.replaceAll(RegExp(r'\?.*$'), '');
+  return 'picacg_cover|$path';
+}
+
 /// Resolves any PicACG route key, API host, or media URL to its family key.
 String resolvePicacgRouteKey(String value, {String fallback = 'go2778'}) {
   final lower = value.trim().toLowerCase();

@@ -3,7 +3,6 @@ library;
 
 import 'dart:ui';
 
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
@@ -11,10 +10,8 @@ import '../../../theme/app_gradients.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
-import '../../../network/jm/jm_image.dart';
 import '../../common/widgets/comic_cover.dart';
 import '../../common/widgets/rating_stars.dart';
-import '../../reader/utils/reader_image_provider.dart';
 import 'detail_hero_geometry.dart';
 
 class HeroHeader extends StatelessWidget {
@@ -325,30 +322,10 @@ class _BackdropImage extends StatelessWidget {
     );
     if (raw.isEmpty || !raw.startsWith('http')) return fallback;
 
-    final headerMap = headers?.map((k, v) => MapEntry(k, v.toString()));
-    final ImageProvider provider;
-    if (isJmImageUrl(raw)) {
-      final resolved = resolveJmCoverUrls(raw);
-      provider = readerImageProvider(
-        url: resolved.primaryUrl,
-        cacheKey: jmCoverCacheKey(raw),
-        fallbackUrls: resolved.fallbackUrls,
-        headers: headerMap,
-      );
-    } else {
-      final cleanHeaders = headerMap;
-      return CachedNetworkImage(
-        imageUrl: raw,
-        httpHeaders: cleanHeaders,
-        fit: BoxFit.cover,
-        alignment: Alignment.center,
-        placeholder: (_, __) => fallback,
-        errorBuilder: (_, __, ___) => ColoredBox(
-          color: context.elevatedSurfaceColor,
-          child: const Center(child: Icon(Icons.menu_book_rounded)),
-        ),
-      );
-    }
+    final provider = resolveCoverImageProvider(
+      url: raw,
+      configOrHeaders: headers,
+    );
 
     return Image(
       image: ResizeImage.resizeIfNeeded(360, null, provider),

@@ -68,7 +68,7 @@ Future<void> main() async {
     // JM recombined pages decode to multi‑MB bitmaps; keep more live frames so
     // vertical continuous mode does not thrash ImageCache mid-scroll (black tiles).
     final imageCache = PaintingBinding.instance.imageCache;
-    imageCache.maximumSize = 200;
+    imageCache.maximumSize = 500;
     imageCache.maximumSizeBytes = 400 << 20; // 400 MiB
     await AppData.instance.init();
     await JoyDatabase.instance.initialize();
