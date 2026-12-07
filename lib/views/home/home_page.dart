@@ -9,6 +9,7 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
+import '../../comic_source/source_speed_test.dart';
 import '../../database/read_record_helper.dart';
 import '../../foundation/app_data.dart';
 import '../../foundation/log.dart';
@@ -84,6 +85,9 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
     _selectedSourceKey = AppData.instance.homeDefaultSource;
     SourceSessionNotifier.instance.addListener(_handleSourceSessionChanged);
     AppData.instance.homeSourceNotifier.addListener(_handleDefaultSourceChanged);
+    SourceSpeedTester.instance.endpointUpdates.addListener(
+      _handleSpeedTestApplied,
+    );
     ReadRecordNotifier.instance.addListener(_refreshContinueReading);
     _refreshContinueReading();
     unawaited(_initLoadWithSnapshot());
@@ -138,8 +142,26 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
     AppData.instance.homeSourceNotifier.removeListener(
       _handleDefaultSourceChanged,
     );
+    SourceSpeedTester.instance.endpointUpdates.removeListener(
+      _handleSpeedTestApplied,
+    );
     ReadRecordNotifier.instance.removeListener(_refreshContinueReading);
     super.dispose();
+  }
+
+  void _handleSpeedTestApplied() {
+    if (!mounted) return;
+    final updated = SourceSpeedTester.instance.lastUpdatedSourceKeys;
+    final resolved = _resolveSelectedSourceKey(_availableSources);
+    final relevant =
+        resolved == 'all' || (resolved != null && updated.contains(resolved));
+    if (!relevant) return;
+    final hasLoadedData =
+        _content.sections.isNotEmpty && _content.errors.isEmpty && !_loading;
+    if (!hasLoadedData) {
+      Log.i('Home refresh after endpoint speed test', resolved ?? 'all');
+      unawaited(_loadHome());
+    }
   }
 
   void _handleSourceSessionChanged() {
@@ -337,41 +359,47 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
     };
     final completedByKey = <String, HomeSourceResult>{};
 
-    await Future.wait([
-      for (final source in sources)
-        _loadSource(source).then((result) {
-          if (!mounted || !_requestGeneration.accepts(generation)) return;
-          completedByKey[source.key] = result;
-          if (!result.result.error && result.result.data.isNotEmpty) {
-            final singleList = <HomeSourceResult>[result];
-            _memoryCache[source.key] = singleList;
-            _lastFetchedAt[source.key] = DateTime.now();
-            unawaited(
-              PageSnapshotCache.instance.saveHomeSections(
-                source.key,
-                result.result.data,
-              ),
-            );
-          }
-          final ordered = <HomeSourceResult>[
-            for (final s in sources)
-              if (completedByKey.containsKey(s.key)) completedByKey[s.key]!,
-          ]..sort(
-              (a, b) =>
-                  (slotOrder[a.sourceKey] ?? 0).compareTo(
-                    slotOrder[b.sourceKey] ?? 0,
-                  ),
-            );
-          if (sources.length > 1) {
-            _memoryCache['all'] = ordered;
-            _lastFetchedAt['all'] = DateTime.now();
-          }
-          setState(() {
-            _sourceResults = ordered;
-            _loading = false;
-          });
-        }),
-    ]);
+    try {
+      await Future.wait([
+        for (final source in sources)
+          _loadSource(source).then((result) {
+            if (!mounted || !_requestGeneration.accepts(generation)) return;
+            completedByKey[source.key] = result;
+            if (!result.result.error && result.result.data.isNotEmpty) {
+              final singleList = <HomeSourceResult>[result];
+              _memoryCache[source.key] = singleList;
+              _lastFetchedAt[source.key] = DateTime.now();
+              unawaited(
+                PageSnapshotCache.instance.saveHomeSections(
+                  source.key,
+                  result.result.data,
+                ),
+              );
+            }
+            final ordered = <HomeSourceResult>[
+              for (final s in sources)
+                if (completedByKey.containsKey(s.key)) completedByKey[s.key]!,
+            ]..sort(
+                (a, b) =>
+                    (slotOrder[a.sourceKey] ?? 0).compareTo(
+                      slotOrder[b.sourceKey] ?? 0,
+                    ),
+              );
+            if (sources.length > 1) {
+              _memoryCache['all'] = ordered;
+              _lastFetchedAt['all'] = DateTime.now();
+            }
+            setState(() {
+              _sourceResults = ordered;
+              _loading = false;
+            });
+          }),
+      ]);
+    } finally {
+      if (mounted && _requestGeneration.accepts(generation) && _loading) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   Future<void> _retrySource(String sourceKey) async {

@@ -53,6 +53,9 @@ BaseOptions buildHeaders({
   final signature = createSignature(urlPath, nonce, time, method.toUpperCase());
 
   return BaseOptions(
+    connectTimeout: const Duration(seconds: 6),
+    receiveTimeout: const Duration(seconds: 12),
+    sendTimeout: const Duration(seconds: 8),
     receiveDataWhenStatusError: true,
     responseType: ResponseType.plain,
     headers: {

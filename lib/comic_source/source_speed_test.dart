@@ -2,6 +2,7 @@
 library;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../foundation/log.dart';
 import '../network/doh_resolver.dart';
@@ -129,6 +130,18 @@ class SourceSpeedTester {
   final DifferentialBlockChecker _blockChecker = DifferentialBlockChecker();
   final Map<String, SourceSpeedTestReport> latestReports =
       <String, SourceSpeedTestReport>{};
+  final ValueNotifier<int> endpointUpdates = ValueNotifier<int>(0);
+  Set<String> _lastUpdatedSourceKeys = const <String>{};
+
+  Set<String> get lastUpdatedSourceKeys => _lastUpdatedSourceKeys;
+
+  /// Marks [sourceKeys] as having updated endpoints and notifies observers
+  /// (e.g. HomePage) so failed or stale views can refresh automatically.
+  void markEndpointsUpdated(Set<String> sourceKeys) {
+    if (sourceKeys.isEmpty) return;
+    _lastUpdatedSourceKeys = Set<String>.unmodifiable(sourceKeys);
+    endpointUpdates.value++;
+  }
 
   /// Differential reachability check comparing [targetUrl] against an
   /// independent control host to separate DNS/SNI blocks from offline state.
@@ -171,7 +184,8 @@ class SourceSpeedTester {
       }
       stopwatch.stop();
       final statusCode = response.statusCode;
-      final reachable = statusCode != null && statusCode < 500;
+      final reachable =
+          statusCode != null && statusCode < 500 && statusCode != 400;
       return (
         reachable: reachable,
         latencyMs: reachable ? stopwatch.elapsedMilliseconds : null,
@@ -272,11 +286,26 @@ class SourceSpeedTester {
     latestReports[sourceKey] = report;
 
     if (applyFastest && liveSource != null) {
+      final prevApi = liveSource.data['apiBaseUrl']?.toString() ?? '';
+      final prevImg =
+          (liveSource.data['imageBaseUrl'] ??
+                  liveSource.data['preferredMediaDomain'])
+              ?.toString() ??
+          '';
       adapter.applyFastestEndpoints(
         liveSource,
         apiUrl: report.fastestApi?.candidate.url,
         imageUrl: report.fastestImage?.candidate.url,
       );
+      final nextApi = liveSource.data['apiBaseUrl']?.toString() ?? '';
+      final nextImg =
+          (liveSource.data['imageBaseUrl'] ??
+                  liveSource.data['preferredMediaDomain'])
+              ?.toString() ??
+          '';
+      if (nextApi != prevApi || nextImg != prevImg) {
+        markEndpointsUpdated(<String>{sourceKey});
+      }
     }
 
     final apiHost = Uri.tryParse(report.fastestApi?.candidate.url ?? '')?.host;

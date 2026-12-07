@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,11 +12,15 @@ import 'package:joycomic/comic_source/comic_source.dart';
 import 'package:joycomic/comic_source/domain_discovery.dart';
 import 'package:joycomic/comic_source/source_adapter.dart';
 import 'package:joycomic/comic_source/source_speed_test.dart';
+import 'package:joycomic/network/base_comic.dart';
 import 'package:joycomic/network/doh_resolver.dart';
 import 'package:joycomic/network/jm/jm_headers.dart';
 import 'package:joycomic/network/picacg/picacg_media.dart';
 import 'package:joycomic/network/picacg/picacg_network.dart';
+import 'package:joycomic/network/res.dart';
 import 'package:joycomic/network/source_state.dart';
+import 'package:joycomic/views/common/source_content_models.dart';
+import 'package:joycomic/views/home/home_page.dart';
 import 'package:joycomic/views/settings/source_settings_page.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/block/aes.dart';
@@ -254,8 +259,198 @@ void main() {
       160,
       scrollable: find.byType(Scrollable).last,
     );
-    expect(find.byKey(const Key('pica-speed-test-button')), findsOneWidget);
+    expect(
+      find.byKey(const Key('pica-speed-test-button')),
+      findsOneWidget,
+    );
   });
+
+  test('attachResilientDns initiates TLS ClientHello (0x16 0x03) on HTTPS ports, never plaintext HTTP', () async {
+    Future<List<int>> captureFirstBytes({required bool useBypass}) async {
+      return HttpOverrides.runWithHttpOverrides(() async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final captured = Completer<List<int>>();
+        final sub = server.listen((client) async {
+          try {
+            final chunk = await client.first;
+            if (!captured.isCompleted) {
+              captured.complete(chunk.take(4).toList());
+            }
+          } catch (_) {
+            if (!captured.isCompleted) captured.complete(const <int>[]);
+          } finally {
+            await client.close();
+          }
+        });
+
+        final resolver = DomainDnsResolver();
+        if (useBypass) {
+          resolver.setHints('bypass.example', ips: const <String>['127.0.0.1']);
+        }
+        final dio = Dio(
+          BaseOptions(
+            connectTimeout: const Duration(seconds: 2),
+            receiveTimeout: const Duration(seconds: 2),
+          ),
+        );
+        attachResilientDns(dio, resolver: resolver);
+
+        final targetHost = useBypass ? 'bypass.example' : '127.0.0.1';
+        try {
+          await dio.get<String>('https://$targetHost:${server.port}/ping');
+        } catch (_) {
+          // Expected because plain TCP ServerSocket doesn't speak TLS ServerHello.
+        }
+        final bytes = await captured.future.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => const <int>[],
+        );
+        dio.close(force: true);
+        await sub.cancel();
+        await server.close();
+        return bytes;
+      }, _RealHttpOverrides());
+    }
+
+    final directBytes = await captureFirstBytes(useBypass: false);
+    expect(directBytes.length, greaterThanOrEqualTo(2));
+    expect(directBytes[0], 0x16); // TLS Handshake record
+    expect(directBytes[1], 0x03); // TLS major version 3.x
+
+    final bypassBytes = await captureFirstBytes(useBypass: true);
+    expect(bypassBytes.length, greaterThanOrEqualTo(2));
+    expect(bypassBytes[0], 0x16);
+    expect(bypassBytes[1], 0x03);
+  });
+
+  testWidgets('HomePage reloads automatically when background speed test switches active source endpoint', (
+    tester,
+  ) async {
+    final prevSources = List<ComicSource>.of(ComicSource.sources);
+    addTearDown(() {
+      ComicSource.sources
+        ..clear()
+        ..addAll(prevSources);
+    });
+
+    var currentUrl = 'https://slow.example';
+    final adapter = _SwitchableAdapter(onApply: (url) => currentUrl = url);
+    final source = ComicSource.named(
+      key: 'custom_test',
+      name: 'TestSource',
+      filePath: '',
+      loadHomeSections: () async {
+        if (currentUrl == 'https://slow.example') {
+          return const Res<List<SourceContentSection>>.error('timeout');
+        }
+        return Res<List<SourceContentSection>>(<SourceContentSection>[
+          SourceContentSection(
+            key: 'rec',
+            title: '推荐',
+            comics: const <BaseComic>[_FakeComic()],
+          ),
+        ]);
+      },
+    )..data['apiBaseUrl'] = 'https://slow.example';
+    ComicSource.sources
+      ..clear()
+      ..add(source);
+
+    await tester.pumpWidget(const MaterialApp(home: HomePage()));
+    await tester.pumpAndSettle();
+    expect(find.text('内容加载失败'), findsOneWidget);
+
+    final speedTester = SourceSpeedTester(
+      probe: (candidate) async => (
+        reachable: candidate.url == 'https://fast.example',
+        latencyMs: candidate.url == 'https://fast.example' ? 25 : null,
+        statusCode: candidate.url == 'https://fast.example' ? 200 : null,
+        error: candidate.url == 'https://fast.example' ? null : 'timeout',
+      ),
+    );
+    // Notify through the singleton instance HomePage observes.
+    final prevLast = SourceSpeedTester.instance;
+    await speedTester.testSource(adapter, liveSource: source, applyFastest: true);
+    prevLast.latestReports['custom_test'] = speedTester.latestReports['custom_test']!;
+    expect(source.data['apiBaseUrl'], 'https://fast.example');
+    expect(currentUrl, 'https://fast.example');
+    prevLast.markEndpointsUpdated(<String>{'custom_test'});
+    await tester.pumpAndSettle();
+    expect(find.text('内容加载失败'), findsNothing);
+    expect(find.text('Test Comic Title'), findsOneWidget);
+  });
+}
+
+class _RealHttpOverrides extends HttpOverrides {
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'DIRECT';
+}
+
+class _FakeComic extends BaseComic {
+  const _FakeComic();
+
+  @override
+  String get cover => '';
+
+  @override
+  String get description => '';
+
+  @override
+  String get id => 'c-1';
+
+  @override
+  String get subTitle => 'Tester';
+
+  @override
+  List<String> get tags => const <String>[];
+
+  @override
+  String get title => 'Test Comic Title';
+}
+
+class _SwitchableAdapter extends ComicSourceAdapter {
+  _SwitchableAdapter({required this.onApply});
+  final void Function(String url) onApply;
+
+  @override
+  SourceDescriptor get descriptor => const SourceDescriptor(
+    key: 'custom_test',
+    name: 'TestSource',
+    version: '1.0.0',
+    kind: SourceAdapterKind.rule,
+  );
+
+  @override
+  List<SourceEndpointCandidate> get endpointCandidates =>
+      const <SourceEndpointCandidate>[
+        SourceEndpointCandidate(
+          url: 'https://slow.example',
+          label: 'Slow',
+          kind: EndpointKind.api,
+        ),
+        SourceEndpointCandidate(
+          url: 'https://fast.example',
+          label: 'Fast',
+          kind: EndpointKind.api,
+        ),
+      ];
+
+  @override
+  void applyFastestEndpoints(
+    ComicSource source, {
+    String? apiUrl,
+    String? imageUrl,
+  }) {
+    if (apiUrl != null) {
+      source.data['apiBaseUrl'] = apiUrl;
+      onApply(apiUrl);
+    }
+  }
+
+  @override
+  ComicSource buildSource() =>
+      ComicSource.named(key: 'custom_test', name: 'TestSource', filePath: '');
 }
 
 class _FailoverAdapter implements HttpClientAdapter {

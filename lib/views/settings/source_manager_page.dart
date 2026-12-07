@@ -80,6 +80,7 @@ class _SourceManagerPageState extends State<SourceManagerPage> {
         apiUrl: candidate.kind == EndpointKind.api ? candidate.url : null,
         imageUrl: candidate.kind == EndpointKind.image ? candidate.url : null,
       );
+      SourceSpeedTester.instance.markEndpointsUpdated(<String>{descriptor.key});
     }
     setState(() {
       if (candidate.kind == EndpointKind.api) {

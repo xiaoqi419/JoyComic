@@ -245,6 +245,7 @@ Future<T> runWithEndpointFailover<T>({
         health.recordFailure(candidate, failure);
         if (dnsResolver != null) {
           final host = HostHealthTracker.normalizeHostKey(candidate);
+          dnsResolver.activateBypass(host);
           final preferred = dnsResolver.peekPreferredIp(host);
           if (preferred != null && failure == EndpointFailureClass.network) {
             dnsResolver.markIpFailed(host, preferred);

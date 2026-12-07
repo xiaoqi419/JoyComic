@@ -361,8 +361,12 @@ ComicSource buildPicacgSource({
     initData: (s) async {
       s.data['appChannel'] ??= '3';
       s.data['imageQuality'] ??= 'original';
-      // 默认接入 go2778 中转源；用户可在设置切换为 picacomic 直连。
+      // 默认接入 go2778 中转源；用户可在设置切换或测速更新。
       s.data['apiBaseUrl'] ??= defaultPicacgApiUrl;
+      final savedMedia = jsonString(s.data['preferredMediaDomain']);
+      if (savedMedia.isNotEmpty) {
+        picacgPreferredMediaDomain = resolvePicacgRouteKey(savedMedia);
+      }
       final legacy = _storedAccount(s.data['account']);
       if (legacy != null) {
         await secrets.saveCredentials('picacg', legacy[0], legacy[1]);

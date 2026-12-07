@@ -145,6 +145,7 @@ class DomainDnsResolver {
   final Map<String, Future<DnsResolutionResult>> _inflightResolve =
       <String, Future<DnsResolutionResult>>{};
   final Map<String, DateTime> _failedIps = <String, DateTime>{};
+  final Set<String> _bypassHosts = <String>{};
 
   late final Dio _dohDio = Dio(
     BaseOptions(
@@ -245,10 +246,26 @@ class DomainDnsResolver {
     return updated;
   }
 
+  /// Enables DoH/built-in direct-IP bypass for [host] after a transport failure.
+  void activateBypass(String host) {
+    final key = _norm(host);
+    if (key.isNotEmpty && InternetAddress.tryParse(key) == null) {
+      _bypassHosts.add(key);
+    }
+  }
+
+  /// Whether direct-IP bypass should override OS/proxy DNS for [host].
+  bool shouldBypassSystemDns(String host) {
+    final key = _norm(host);
+    if (key.isEmpty || InternetAddress.tryParse(key) != null) return false;
+    return _bypassHosts.contains(key) || (_hintIps[key]?.isNotEmpty ?? false);
+  }
+
   /// Mark an IP temporarily bad after connection/TLS failure so subsequent
-  /// attempts rotate cleanly to other candidates.
+  /// attempts rotate cleanly to other candidates and enable DoH bypass.
   void markIpFailed(String host, String ip) {
     final key = '${_norm(host)}|${ip.trim()}';
+    activateBypass(host);
     if (ip.trim().isEmpty) return;
     _failedIps[key] = _clock().add(failedIpCooldown);
   }
@@ -618,9 +635,13 @@ class DifferentialBlockChecker {
   }
 }
 
-/// Attaches DoH / hint / built-in clean-IP socket routing to a [Dio] instance
-/// while keeping real HTTPS SNI, certificate validation, and HTTP `Host` intact.
+/// Attaches TLS-safe DoH / hint / built-in clean-IP socket routing to a [Dio]
+/// instance while keeping real HTTPS TLS, SNI, certificate validation, and
+/// HTTP proxies working properly.
 ///
+/// Only uses direct IP bypass when a host has explicit server hints or after a
+/// prior transport failure activated bypass — preserving Clash/VPN/fake-IP DNS
+/// on healthy setups. Always wraps `https://` connections in [SecureSocket].
 /// Safe with mocked unit-test adapters: only wraps [IOHttpClientAdapter].
 void attachResilientDns(
   Dio dio, {
@@ -634,24 +655,48 @@ void attachResilientDns(
     final client = prevCreate?.call() ?? HttpClient();
     client.connectionFactory =
         (Uri uri, String? proxyHost, int? proxyPort) async {
+      final isHttps = uri.scheme.toLowerCase() == 'https';
+      final defaultPort = isHttps ? 443 : 80;
+      final targetPort = uri.hasPort && uri.port > 0 ? uri.port : defaultPort;
+
+      // Proxy connections (HTTP CONNECT / HTTP proxy) must use a plain TCP
+      // socket to the proxy host so HttpClient handles CONNECT & TLS itself.
       if (proxyHost != null && proxyHost.isNotEmpty) {
-        return Socket.startConnect(proxyHost, proxyPort ?? uri.port);
+        return Socket.startConnect(proxyHost, proxyPort ?? targetPort);
       }
+
       final host = uri.host;
-      // Avoid looping on DoH resolvers themselves via DNS lookup; allow direct IP hints.
-      final preferred = dns.peekPreferredIp(host);
-      if (preferred != null) {
-        final addr = InternetAddress.tryParse(preferred);
-        if (addr != null) {
-          try {
-            return Socket.startConnect(addr, uri.port);
-          } catch (_) {
-            dns.markIpFailed(host, preferred);
+      if (dns.shouldBypassSystemDns(host)) {
+        final preferred = dns.peekPreferredIp(host);
+        if (preferred != null) {
+          final addr = InternetAddress.tryParse(preferred);
+          if (addr != null) {
+            try {
+              if (isHttps) {
+                final tcpTask = await Socket.startConnect(addr, targetPort);
+                final secureFuture = tcpTask.socket.then<Socket>(
+                  (rawSocket) => SecureSocket.secure(
+                    rawSocket,
+                    host: host,
+                  ),
+                );
+                return ConnectionTask.fromSocket<Socket>(
+                  secureFuture,
+                  tcpTask.cancel,
+                );
+              }
+              return Socket.startConnect(addr, targetPort);
+            } catch (_) {
+              dns.markIpFailed(host, preferred);
+            }
           }
         }
       }
-      dns.warmUpInBackground(host);
-      return Socket.startConnect(host, uri.port);
+
+      if (isHttps) {
+        return SecureSocket.startConnect(host, targetPort);
+      }
+      return Socket.startConnect(host, targetPort);
     };
     return client;
   };
