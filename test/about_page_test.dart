@@ -67,7 +67,7 @@ void main() {
       MaterialApp.router(theme: AppTheme.light(), routerConfig: router),
     );
     await tester.pumpAndSettle();
-    expect(find.text('关于 JoyComic'), findsOneWidget);
+    expect(find.text('关于 Joy Comic'), findsOneWidget);
 
     await tester.tap(find.text('诊断日志'));
     await tester.pumpAndSettle();

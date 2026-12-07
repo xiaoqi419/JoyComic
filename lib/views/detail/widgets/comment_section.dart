@@ -1,14 +1,16 @@
 /// Typed comment list with reply previews and load-more support.
 library;
 
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../../comic_source/detail_models.dart';
+import '../../../network/jm/jm_headers.dart';
+import '../../../network/jm/jm_image.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
+import '../../reader/utils/reader_image_provider.dart';
 
 class CommentSection extends StatelessWidget {
   const CommentSection({
@@ -186,32 +188,49 @@ class _Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final trimmed = url?.trim() ?? '';
+    final fallback = ColoredBox(
+      color: context.elevatedSurfaceColor,
+      child: Icon(
+        Icons.person_rounded,
+        size: 18,
+        color: context.disabledTextColor,
+      ),
+    );
+    Widget child;
+    if (trimmed.isEmpty) {
+      child = fallback;
+    } else {
+      final isJm = isJmImageUrl(trimmed);
+      final resolved = isJm ? resolveJmCoverUrls(trimmed) : null;
+      final primaryUrl = resolved != null && resolved.primaryUrl.isNotEmpty
+          ? resolved.primaryUrl
+          : trimmed;
+      final uri = Uri.tryParse(primaryUrl);
+      final cacheKey = isJm
+          ? 'avatar|jm|${uri?.path ?? primaryUrl}'
+          : 'avatar|$primaryUrl';
+      final provider = readerImageProvider(
+        url: primaryUrl,
+        cacheKey: cacheKey,
+        fallbackUrls: resolved?.fallbackUrls ?? const <String>[],
+        headers: isJm ? imageHeaders() : null,
+      );
+      child = Image(
+        image: ResizeImage.resizeIfNeeded(96, 96, provider),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        frameBuilder: (context, frameChild, frame, wasSynchronouslyLoaded) {
+          if (frame != null || wasSynchronouslyLoaded) return frameChild;
+          return fallback;
+        },
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
     return SizedBox(
       width: 32,
       height: 32,
-      child: ClipOval(
-        child: url == null
-            ? ColoredBox(
-                color: context.elevatedSurfaceColor,
-                child: Icon(
-                  Icons.person_rounded,
-                  size: 18,
-                  color: context.disabledTextColor,
-                ),
-              )
-            : CachedNetworkImage(
-                imageUrl: url!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => ColoredBox(
-                  color: context.elevatedSurfaceColor,
-                  child: Icon(
-                    Icons.person_rounded,
-                    size: 18,
-                    color: context.disabledTextColor,
-                  ),
-                ),
-              ),
-      ),
+      child: ClipOval(child: child),
     );
   }
 }

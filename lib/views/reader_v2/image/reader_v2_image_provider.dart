@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../../../foundation/disk_image_cache.dart';
 import '../../../network/jm/jm_image.dart';
 import '../../../network/jm/jm_image_health.dart';
 import '../core/reader_v2_scheduler.dart';
@@ -25,7 +26,7 @@ typedef ReaderV2BytesLoader =
 final class ReaderV2PageLoader {
   ReaderV2PageLoader({
     ReaderV2CandidateFetcher? candidateFetcher,
-    this.maxCacheBytes = 64 * 1024 * 1024,
+    this.maxCacheBytes = 256 * 1024 * 1024,
   }) : assert(maxCacheBytes > 0),
        _candidateFetcher = candidateFetcher ?? _fetchCandidate;
 
@@ -67,6 +68,19 @@ final class ReaderV2PageLoader {
       _store(page.cacheKey, bytes);
       return bytes;
     }
+
+    final diskCached = await DiskImageCache.instance.read(page.cacheKey);
+    session.throwIfCancelled();
+    if (diskCached != null && _looksLikeImage(diskCached)) {
+      session.record(
+        'disk-cache-hit',
+        page: page.index,
+        detail: '${diskCached.length}',
+      );
+      _store(page.cacheKey, diskCached);
+      return diskCached;
+    }
+
     final rawCandidates = <String>{
       ...jmImageUrlCandidates(page.url, additionalBases: page.fallbackUrls),
       ...page.fallbackUrls,
@@ -92,12 +106,15 @@ final class ReaderV2PageLoader {
         if (!_looksLikeImage(bytes)) {
           throw StateError('invalid image bytes len=${bytes.length}');
         }
-        final host = Uri.tryParse(candidate)?.host;
+        final candidateUri = Uri.tryParse(candidate);
+        final host = candidateUri?.host;
         if (jmRequest && host != null && host.isNotEmpty) {
           jmImageHealth.recordSuccess(host);
+          jmBaseUrl = '${candidateUri!.scheme}://$host';
         }
         session.record('bytes', page: page.index, detail: '${bytes.length}');
         _store(page.cacheKey, bytes);
+        unawaited(DiskImageCache.instance.write(page.cacheKey, bytes));
         return bytes;
       } catch (error, stackTrace) {
         if (error is ReaderV2Cancelled) rethrow;
@@ -138,8 +155,8 @@ final class ReaderV2PageLoader {
 
   static final Dio _dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 45),
+      connectTimeout: const Duration(seconds: 4),
+      receiveTimeout: const Duration(seconds: 20),
       responseType: ResponseType.bytes,
       validateStatus: (status) => status != null && status < 500,
     ),
@@ -264,5 +281,4 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     return decode(buffer);
   }
-
 }

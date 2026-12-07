@@ -14,7 +14,7 @@ void main() {
     await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter));
     await tester.pumpAndSettle();
 
-    expect(find.text('关于 JoyComic'), findsOneWidget);
+    expect(find.text('关于 Joy Comic'), findsOneWidget);
   });
 
   testWidgets('encoded category deep link maps to SourceContentPage', (

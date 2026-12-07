@@ -33,6 +33,7 @@ final class ReaderV2Controller extends ChangeNotifier {
   List<ReaderV2Page> _pages = const <ReaderV2Page>[];
   final Map<String, Size> _imageSizes = <String, Size>{};
   final Set<String> _warmedKeys = <String>{};
+  final Set<String> _completedKeys = <String>{};
   int? _lastPreloadPage;
   String? _sourceTrace;
   bool _disposed = false;
@@ -50,10 +51,12 @@ final class ReaderV2Controller extends ChangeNotifier {
     return rawPage.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
   }
 
-  bool shouldLoad(int index) =>
-      index >= 0 &&
-      index < _pages.length &&
-      (index - currentPage).abs() <= preloadCount;
+  bool shouldLoad(int index) {
+    if (index < 0 || index >= _pages.length) return false;
+    if ((index - currentPage).abs() <= preloadCount) return true;
+    final key = _pages[index].cacheKey;
+    return _completedKeys.contains(key) || _imageSizes.containsKey(key);
+  }
 
   ReaderV2Priority priorityFor(int index) => index == currentPage
       ? ReaderV2Priority.visible
@@ -121,6 +124,7 @@ final class ReaderV2Controller extends ChangeNotifier {
     _sourceTrace = trace;
     _imageSizes.clear();
     _warmedKeys.clear();
+    _completedKeys.clear();
     _lastPreloadPage = null;
     notifyListeners();
     _schedulePreload();
@@ -150,7 +154,11 @@ final class ReaderV2Controller extends ChangeNotifier {
       );
       unawaited(
         future.then<void>(
-          (_) {},
+          (_) {
+            if (identical(_session, currentSession)) {
+              _completedKeys.add(page.cacheKey);
+            }
+          },
           onError: (_) {
             if (identical(_session, currentSession)) {
               _warmedKeys.remove(page.cacheKey);

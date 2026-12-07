@@ -104,7 +104,7 @@ void main() {
       '源管理 / 登录': _RouteExpectation('/login', '登录'),
       '阅读设置': _RouteExpectation('/settings/reader', '阅读设置'),
       '应用设置': _RouteExpectation('/settings', '设置'),
-      '关于': _RouteExpectation('/about', '关于 JoyComic'),
+      '关于': _RouteExpectation('/about', '关于 Joy Comic'),
     };
     for (final entry in mineRoutes.entries) {
       await _goHome(tester);
@@ -119,7 +119,7 @@ void main() {
       '测速选源': _RouteExpectation('/settings/source', '禁漫图床测速'),
       '阅读设置': _RouteExpectation('/settings/reader', '阅读设置'),
       'WebDAV 同步': _RouteExpectation('/webdav', 'WebDAV 同步'),
-      '开源说明': _RouteExpectation('/about', '关于 JoyComic'),
+      '开源说明': _RouteExpectation('/about', '关于 Joy Comic'),
       '诊断日志': _RouteExpectation('/logs', '诊断日志'),
     };
     for (final entry in settingsRoutes.entries) {

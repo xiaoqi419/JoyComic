@@ -28,8 +28,8 @@ Future<bool> exportJoyComicLogsTxt({
 
   await Share.shareXFiles(
     [XFile(file.path, mimeType: 'text/plain', name: file.uri.pathSegments.last)],
-    subject: 'JoyComic 诊断日志',
-    text: 'JoyComic 诊断日志（TXT）',
+    subject: 'Joy Comic 诊断日志',
+    text: 'Joy Comic 诊断日志（TXT）',
     sharePositionOrigin: origin,
     fileNameOverrides: [file.uri.pathSegments.last],
   );

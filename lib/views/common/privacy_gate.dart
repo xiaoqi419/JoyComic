@@ -159,7 +159,7 @@ class _PrivacyGateState extends State<PrivacyGate> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: AppSpacing.md),
                           Text(
-                            'JoyComic 已锁定',
+                            'Joy Comic 已锁定',
                             style: AppTypography.section(context),
                           ),
                           const SizedBox(height: AppSpacing.xs),

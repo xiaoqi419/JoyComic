@@ -132,7 +132,7 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
 
-    expect(find.text('JoyComic 1.0.0'), findsOneWidget);
+    expect(find.text('Joy Comic 1.0.0'), findsOneWidget);
     expect(find.textContaining('0.1.0'), findsNothing);
   });
 

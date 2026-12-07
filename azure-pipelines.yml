@@ -31,6 +31,8 @@ steps:
       if [ -f ios/Podfile ]; then
         sed -i '' "s/^# *platform :ios.*/platform :ios, '15.0'/; s/^platform :ios.*/platform :ios, '15.0'/" ios/Podfile
       fi
+      /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Joy Comic" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Joy Comic" ios/Runner/Info.plist
+      /usr/libexec/PlistBuddy -c "Add :CFBundleName string Joy Comic" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleName Joy Comic" ios/Runner/Info.plist
       /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 选择漫画图片用于以图搜图" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 选择漫画图片用于以图搜图" ios/Runner/Info.plist
       /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 拍摄漫画图片用于以图搜图" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 拍摄漫画图片用于以图搜图" ios/Runner/Info.plist
       # Force Skia: Impeller has painted black tiles despite valid frames.

@@ -9,7 +9,6 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
-import '../../comic_source/source_speed_test.dart';
 import '../../database/read_record_helper.dart';
 import '../../foundation/app_data.dart';
 import '../../foundation/log.dart';
@@ -421,21 +420,6 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
     )?.getThumbnailLoadingConfig?.call(cover);
   }
 
-  int? _fastestLatencyMs(String? sourceKey) {
-    final reports = SourceSpeedTester.instance.latestReports;
-    int? best;
-    for (final entry in reports.entries) {
-      if (sourceKey != null &&
-          sourceKey != 'all' &&
-          entry.key != sourceKey) {
-        continue;
-      }
-      final ms = entry.value.fastestApi?.latencyMs;
-      if (ms != null && (best == null || ms < best)) best = ms;
-    }
-    return best;
-  }
-
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -446,7 +430,6 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
         : featured.comics.take(3).toList(growable: false);
     final available = _availableSources;
     final resolvedKey = _resolveSelectedSourceKey(available);
-    final fastestMs = _fastestLatencyMs(resolvedKey);
 
     return Scaffold(
       backgroundColor: context.pageBackground,
@@ -464,13 +447,6 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
                   heroController: _heroController,
                   currentIndex: _heroIndex,
                   onPageChanged: (index) => setState(() => _heroIndex = index),
-                  sourceLabel: _activeSourceLabel(available),
-                  hasMultipleSources: available.length > 1,
-                  fastestLatencyMs: fastestMs,
-                  onSelectSource: available.isEmpty
-                      ? null
-                      : () => _openSourcePickerSheet(available),
-                  onSpeedTest: () => context.push('/settings/sources'),
                   onSearch: () => context.push('/search'),
                   onOpenDetail: (comic) => context.push(
                     _detailLocation(featured.sourceKey, comic.id),
@@ -484,11 +460,9 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
                   child: _TopBar(
                     sourceLabel: _activeSourceLabel(available),
                     hasMultipleSources: available.length > 1,
-                    fastestLatencyMs: fastestMs,
                     onSelectSource: available.isEmpty
                         ? null
                         : () => _openSourcePickerSheet(available),
-                    onSpeedTest: () => context.push('/settings/sources'),
                     onSearch: () => context.push('/search'),
                   ),
                 ),
@@ -508,7 +482,7 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
                 ),
               ),
             ],
-            if (available.length > 1 && resolvedKey != null) ...[
+            if (available.isNotEmpty && resolvedKey != null) ...[
               const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
               SliverToBoxAdapter(
                 child: Padding(
@@ -521,25 +495,58 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
                   child: Row(
                     children: [
                       Text('当前源精选', style: AppTypography.section(context)),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        _activeSourceLabel(available),
-                        style: AppTypography.meta(context).copyWith(
-                          color: context.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
+                      const Spacer(),
+                      if (heroComics.isNotEmpty)
+                        InkWell(
+                          key: const Key('home-source-picker-button'),
+                          onTap: () => _openSourcePickerSheet(available),
+                          borderRadius: AppRadius.pill(28),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: context.semanticColors.surfaceMuted,
+                              borderRadius: AppRadius.pill(28),
+                              border: Border.all(
+                                color: context.hairlineBorderColor,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _activeSourceLabel(available),
+                                  style: AppTypography.meta(context).copyWith(
+                                    color: context.colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (available.length > 1) ...[
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: context.secondaryTextColor,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: _HomeSourceStrip(
-                  sources: available,
-                  selectedKey: resolvedKey,
-                  onSelect: _selectSource,
+              if (available.length > 1)
+                SliverToBoxAdapter(
+                  child: _HomeSourceStrip(
+                    sources: available,
+                    selectedKey: resolvedKey,
+                    onSelect: _selectSource,
+                  ),
                 ),
-              ),
             ],
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
             if (_loading && content.sections.isEmpty)
@@ -746,11 +753,6 @@ class _FullBleedHero extends StatelessWidget {
     required this.heroController,
     required this.currentIndex,
     required this.onPageChanged,
-    required this.sourceLabel,
-    required this.hasMultipleSources,
-    required this.fastestLatencyMs,
-    required this.onSelectSource,
-    required this.onSpeedTest,
     required this.onSearch,
     required this.onOpenDetail,
   });
@@ -760,11 +762,6 @@ class _FullBleedHero extends StatelessWidget {
   final PageController heroController;
   final int currentIndex;
   final ValueChanged<int> onPageChanged;
-  final String sourceLabel;
-  final bool hasMultipleSources;
-  final int? fastestLatencyMs;
-  final VoidCallback? onSelectSource;
-  final VoidCallback onSpeedTest;
   final VoidCallback onSearch;
   final ValueChanged<BaseComic> onOpenDetail;
 
@@ -848,93 +845,13 @@ class _FullBleedHero extends StatelessWidget {
                 child: Row(
                   children: [
                     Text(
-                      'JoyComic',
+                      'Joy Comic',
                       style: AppTypography.largeTitle(context).copyWith(
                         fontSize: 22,
                         color: onImage,
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.xs),
-                    if (onSelectSource != null)
-                      InkWell(
-                        key: const Key('home-source-picker-button'),
-                        onTap: onSelectSource,
-                        borderRadius: AppRadius.pill(32),
-                        child: GlassSurface(
-                          borderRadius: AppRadius.pill(32),
-                          blurSigma: 16,
-                          shadows: const <BoxShadow>[],
-                          backgroundColor: colors.imageScrimSoft,
-                          borderColor: onImage.withValues(alpha: 0.28),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                sourceLabel,
-                                style: AppTypography.meta(context).copyWith(
-                                  color: onImage,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (hasMultipleSources) ...[
-                                const SizedBox(width: 2),
-                                Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
-                                  color: onImage,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
                     const Spacer(),
-                    InkWell(
-                      onTap: onSpeedTest,
-                      borderRadius: AppRadius.pill(32),
-                      child: GlassSurface(
-                        borderRadius: AppRadius.pill(32),
-                        blurSigma: 16,
-                        shadows: const <BoxShadow>[],
-                        backgroundColor: colors.imageScrimSoft,
-                        borderColor: onImage.withValues(alpha: 0.24),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: context.successColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              fastestLatencyMs != null
-                                  ? '${fastestLatencyMs}ms'
-                                  : '测速',
-                              style: AppTypography.meta(context).copyWith(
-                                color: onImage,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const <FontFeature>[
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
                     InkWell(
                       onTap: onSearch,
                       borderRadius: AppRadius.pill(34),
@@ -1246,17 +1163,13 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.sourceLabel,
     required this.hasMultipleSources,
-    required this.fastestLatencyMs,
     required this.onSelectSource,
-    required this.onSpeedTest,
     required this.onSearch,
   });
 
   final String sourceLabel;
   final bool hasMultipleSources;
-  final int? fastestLatencyMs;
   final VoidCallback? onSelectSource;
-  final VoidCallback onSpeedTest;
   final VoidCallback onSearch;
 
   @override
@@ -1272,7 +1185,7 @@ class _TopBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
-            'JoyComic',
+            'Joy Comic',
             style: AppTypography.largeTitle(
               context,
             ).copyWith(color: context.colorScheme.primary),
@@ -1316,42 +1229,6 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           const Spacer(),
-          InkWell(
-            onTap: onSpeedTest,
-            borderRadius: AppRadius.pill(32),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: context.semanticColors.surfaceMuted,
-                borderRadius: AppRadius.pill(32),
-                border: Border.all(color: context.hairlineBorderColor),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: context.successColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    fastestLatencyMs != null ? '${fastestLatencyMs}ms' : '测速',
-                    style: AppTypography.meta(context).copyWith(
-                      color: context.secondaryTextColor,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
           IconButton(
             onPressed: onSearch,
             icon: const Icon(Icons.search_rounded),

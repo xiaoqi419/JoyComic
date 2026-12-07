@@ -113,7 +113,7 @@ class _DonatePageState extends State<DonatePage> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  '感谢支持 JoyComic',
+                  '感谢支持 Joy Comic',
                   style: Theme.of(
                     context,
                   ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),

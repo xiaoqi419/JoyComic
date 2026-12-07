@@ -36,7 +36,8 @@ final class ReaderV2PageImage extends StatefulWidget {
   State<ReaderV2PageImage> createState() => _ReaderV2PageImageState();
 }
 
-final class _ReaderV2PageImageState extends State<ReaderV2PageImage> {
+final class _ReaderV2PageImageState extends State<ReaderV2PageImage>
+    with AutomaticKeepAliveClientMixin {
   GlobalKey _imageKey = GlobalKey();
   late ReaderV2ImageProvider _provider;
   BoxConstraints? _lastConstraints;
@@ -44,6 +45,9 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage> {
   double? _naturalAspectRatio;
   int? _loggedErrorGeneration;
   int _retryGeneration = 0;
+
+  @override
+  bool get wantKeepAlive => _frameworkFrameLogged;
 
   @override
   void initState() {
@@ -63,6 +67,7 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage> {
       _retryGeneration = 0;
       _imageKey = GlobalKey();
       _provider = _buildImageProvider();
+      updateKeepAlive();
     }
   }
 
@@ -85,6 +90,7 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage> {
       _loggedErrorGeneration = null;
       _imageKey = GlobalKey();
       _provider = _buildImageProvider();
+      updateKeepAlive();
     });
   }
 
@@ -162,6 +168,7 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         _lastConstraints = constraints;
@@ -211,6 +218,7 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage> {
                       }
                       if (!_frameworkFrameLogged) {
                         _frameworkFrameLogged = true;
+                        updateKeepAlive();
                         widget.session.record(
                           'paint-widget',
                           page: widget.page.index,

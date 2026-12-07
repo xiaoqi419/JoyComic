@@ -24,7 +24,7 @@ void main() {
       note: 'unit-test',
     );
 
-    expect(text, contains('JoyComic 诊断日志'));
+    expect(text, contains('Joy Comic 诊断日志'));
     expect(text, contains('条目数：2'));
     expect(text, contains('备注：unit-test'));
     expect(text, contains('[2026-07-21 12:00:00][INFO]'));

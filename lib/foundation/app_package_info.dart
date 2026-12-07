@@ -18,7 +18,7 @@ class AppPackageInfo {
       buildNumber.isEmpty ? version : '$version+$buildNumber';
 
   static const fallback = AppPackageInfo(
-    appName: 'JoyComic',
+    appName: 'Joy Comic',
     version: '未知',
     buildNumber: '',
   );
@@ -29,7 +29,7 @@ typedef AppPackageInfoLoader = Future<AppPackageInfo> Function();
 Future<AppPackageInfo> loadAppPackageInfo() async {
   final info = await PackageInfo.fromPlatform();
   return AppPackageInfo(
-    appName: info.appName.isEmpty ? 'JoyComic' : info.appName,
+    appName: info.appName.isEmpty ? 'Joy Comic' : info.appName,
     version: info.version.isEmpty ? '未知' : info.version,
     buildNumber: info.buildNumber,
   );

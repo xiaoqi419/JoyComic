@@ -66,7 +66,7 @@ class PageSnapshotCache {
 
   static final PageSnapshotCache instance = PageSnapshotCache._();
 
-  static const String _categoryCoversKey = 'category_covers_v1';
+  static const String _categoryCoversKey = 'category_covers_v2';
   static const String _homeSnapshotPrefix = 'home_snapshot_v1_';
 
   SharedPreferences? _overridePrefs;

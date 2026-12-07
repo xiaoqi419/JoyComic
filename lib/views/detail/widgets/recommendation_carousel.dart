@@ -75,7 +75,7 @@ class RecommendationCarousel extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.xs),
         AnimatedSwitcher(
           duration: motionDisabled
               ? Duration.zero
@@ -96,27 +96,32 @@ class RecommendationCarousel extends StatelessWidget {
               ? Padding(
                   key: batchKey,
                   padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: items.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          crossAxisSpacing: AppSpacing.sm,
-                          mainAxisSpacing: AppSpacing.md,
-                          childAspectRatio: 0.56,
-                        ),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return ComicCard.poster(
-                        title: item.title,
-                        coverUrl: item.cover,
-                        subtitle: item.author,
-                        rating: item.rating,
-                        headers: coverHeaders,
-                        titleMaxLines: 2,
-                        onTap: onSelect == null ? null : () => onSelect!(item),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      const columns = 3;
+                      final cardWidth =
+                          ((constraints.maxWidth -
+                                      AppSpacing.sm * (columns - 1)) /
+                                  columns)
+                              .floorToDouble();
+                      return Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.md,
+                        children: [
+                          for (final item in items)
+                            ComicCard.poster(
+                              title: item.title,
+                              coverUrl: item.cover,
+                              subtitle: item.author,
+                              rating: item.rating,
+                              width: cardWidth,
+                              headers: coverHeaders,
+                              titleMaxLines: 2,
+                              onTap: onSelect == null
+                                  ? null
+                                  : () => onSelect!(item),
+                            ),
+                        ],
                       );
                     },
                   ),

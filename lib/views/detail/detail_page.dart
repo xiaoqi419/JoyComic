@@ -16,13 +16,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
+import '../../theme/app_gradients.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_typography.dart';
+import '../reader/utils/source_aware_image.dart';
 import 'detail_navigation.dart';
 import 'detail_view_model.dart';
 import 'widgets/chapter_download_sheet.dart';
+import 'widgets/chapter_thumbnail.dart';
 import 'widgets/comment_preview.dart';
 import 'widgets/detail_actions.dart';
 import 'widgets/detail_app_bar.dart';
@@ -341,11 +344,6 @@ class _ContentState extends State<_Content> {
       _recommendationOffset,
       batchSize: 3,
     );
-    final tags = <String>[
-      ...info.categories,
-      ...info.labels,
-    ].take(4).toList(growable: false);
-
     String? activeChapterId;
     try {
       activeChapterId = vm.readRecord?.chapterId;
@@ -362,7 +360,7 @@ class _ContentState extends State<_Content> {
           backgroundCover: info.cover,
           frontCover: info.cover,
           rating: vm.rating,
-          tags: tags,
+          tags: const <String>[],
           coverHeaders: vm.coverHeaders,
           sourceBadge: ComicSource.find(vm.sourceKey)?.name ?? vm.sourceKey,
         ),
@@ -479,6 +477,7 @@ class _ContentState extends State<_Content> {
                   chapters: vm.chapters,
                   ascending: _chapterSortAscending,
                   activeChapterId: activeChapterId,
+                  loadThumbnail: vm.loadChapterThumbnailDescriptor,
                   onToggleSort: () => setState(
                     () => _chapterSortAscending = !_chapterSortAscending,
                   ),
@@ -489,7 +488,7 @@ class _ContentState extends State<_Content> {
                     comicId: info.comicId,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sectionGap),
+                const SizedBox(height: AppSpacing.md),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                   child: Divider(
@@ -497,7 +496,7 @@ class _ContentState extends State<_Content> {
                     color: context.hairlineBorderColor,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.sm),
                 CommentPreview(
                   comments: vm.comments,
                   loading: vm.commentsLoading,
@@ -509,7 +508,7 @@ class _ContentState extends State<_Content> {
                   ),
                 ),
                 if (visibleRecommends.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.sectionGap),
+                  const SizedBox(height: AppSpacing.sm),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
@@ -519,7 +518,7 @@ class _ContentState extends State<_Content> {
                       color: context.hairlineBorderColor,
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                   RecommendationCarousel(
                     items: visibleRecommends,
                     coverHeaders: vm.coverHeaders,
@@ -679,6 +678,7 @@ class _DetailChapterGrid extends StatelessWidget {
     required this.chapters,
     required this.ascending,
     required this.activeChapterId,
+    required this.loadThumbnail,
     required this.onToggleSort,
     required this.onSelect,
     required this.onShowAll,
@@ -687,6 +687,8 @@ class _DetailChapterGrid extends StatelessWidget {
   final List<ComicChapter> chapters;
   final bool ascending;
   final String? activeChapterId;
+  final Future<SourceAwareImageDescriptor?> Function(ComicChapter chapter)
+  loadThumbnail;
   final VoidCallback onToggleSort;
   final ValueChanged<ComicChapter> onSelect;
   final VoidCallback onShowAll;
@@ -698,7 +700,8 @@ class _DetailChapterGrid extends StatelessWidget {
         (a, b) =>
             ascending ? a.order.compareTo(b.order) : b.order.compareTo(a.order),
       );
-    final preview = sorted.take(12).toList(growable: false);
+    final preview = sorted.take(6).toList(growable: false);
+    final latestId = chapters.isEmpty ? null : chapters.last.id;
     final scheme = context.colorScheme;
 
     return Padding(
@@ -744,7 +747,7 @@ class _DetailChapterGrid extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (chapters.length > 12) ...[
+              if (chapters.length > 6) ...[
                 const SizedBox(width: 6),
                 TextButton(
                   key: const ValueKey('detail-chapters-all'),
@@ -783,48 +786,108 @@ class _DetailChapterGrid extends StatelessWidget {
               padding: EdgeInsets.zero,
               itemCount: preview.length,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                crossAxisSpacing: AppSpacing.xs,
-                mainAxisSpacing: AppSpacing.xs,
-                childAspectRatio: 2.3,
+                crossAxisCount: 2,
+                crossAxisSpacing: AppSpacing.sm,
+                mainAxisSpacing: AppSpacing.sm,
+                childAspectRatio: 1.24,
               ),
               itemBuilder: (context, index) {
                 final chapter = preview[index];
                 final active = chapter.id == activeChapterId;
+                final isLatest = chapter.id == latestId;
+                final label = chapter.title.trim().isEmpty
+                    ? '第 ${chapter.order} 话'
+                    : chapter.title;
                 return Material(
-                  color: active
-                      ? scheme.primary.withValues(alpha: 0.12)
-                      : context.elevatedSurfaceColor,
-                  borderRadius: AppRadius.brMd,
+                  color: context.surfaceColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadius.brCard,
+                    side: BorderSide(
+                      color: active
+                          ? scheme.primary
+                          : context.hairlineBorderColor,
+                      width: active ? 1.2 : 0.75,
+                    ),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => onSelect(chapter),
-                    child: Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                        borderRadius: AppRadius.brMd,
-                        border: Border.all(
-                          color: active
-                              ? scheme.primary
-                              : context.hairlineBorderColor,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ChapterThumbnail(
+                                load: () => loadThumbnail(chapter),
+                              ),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: 34,
+                                child: IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: AppGradients.imageScrimBottom(
+                                        context.semanticColors,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (active || isLatest)
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? scheme.primary
+                                          : scheme.primaryContainer,
+                                      borderRadius: AppRadius.brSm,
+                                    ),
+                                    child: Text(
+                                      active ? '在读' : '最新',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: active
+                                            ? scheme.onPrimary
+                                            : scheme.onPrimaryContainer,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        chapter.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: AppTypography.meta(context).copyWith(
-                          color: active
-                              ? scheme.primary
-                              : context.primaryTextColor,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 8,
+                          ),
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.cardTitle(context).copyWith(
+                              fontSize: 12.5,
+                              color: active
+                                  ? scheme.primary
+                                  : context.primaryTextColor,
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 );

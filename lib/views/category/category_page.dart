@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -392,21 +393,26 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
               );
               if (!mounted || generation != _loadGeneration) return;
               if (res.error) return;
-              for (final comic in res.data.comics) {
-                final cover = comic.cover.trim();
-                if (cover.isNotEmpty) {
-                  _resolvedCovers[cat.key] = cover;
-                  anyUpdated = true;
-                  unawaited(
-                    PageSnapshotCache.instance.saveCategoryCover(
-                      widget.source.key,
-                      cat.key,
-                      cover,
-                    ),
-                  );
-                  break;
-                }
-              }
+              final candidates = <String>[
+                for (final comic in res.data.comics)
+                  if (comic.cover.trim().isNotEmpty) comic.cover.trim(),
+              ];
+              if (candidates.isEmpty) return;
+              final used = _resolvedCovers.values.toSet();
+              final distinct = candidates
+                  .where((c) => !used.contains(c))
+                  .toList(growable: false);
+              final pool = distinct.isNotEmpty ? distinct : candidates;
+              final cover = pool[math.Random().nextInt(pool.length)];
+              _resolvedCovers[cat.key] = cover;
+              anyUpdated = true;
+              unawaited(
+                PageSnapshotCache.instance.saveCategoryCover(
+                  widget.source.key,
+                  cat.key,
+                  cover,
+                ),
+              );
             } catch (_) {
               // Keep editorial monogram placeholder if cover lookup fails.
             }

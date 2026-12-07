@@ -200,7 +200,7 @@ class Log {
   }) {
     final when = (exportedAt ?? DateTime.now()).toIso8601String();
     final buffer = StringBuffer()
-      ..writeln('JoyComic 诊断日志')
+      ..writeln('Joy Comic 诊断日志')
       ..writeln('导出时间：$when')
       ..writeln('条目数：${logs.length}');
     if (packageInfo != null) {

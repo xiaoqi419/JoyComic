@@ -7,13 +7,14 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
-import '../../../foundation/tag_translator.dart';
 import '../../../theme/app_gradients.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
+import '../../../network/jm/jm_image.dart';
 import '../../common/widgets/comic_cover.dart';
 import '../../common/widgets/rating_stars.dart';
+import '../../reader/utils/reader_image_provider.dart';
 import 'detail_hero_geometry.dart';
 
 class HeroHeader extends StatelessWidget {
@@ -129,17 +130,13 @@ class HeroHeader extends StatelessWidget {
                                 return SizedBox(
                                   width: double.infinity,
                                   height: titleConstraints.maxHeight,
-                                  child: ClipRect(
-                                    child: OverflowBox(
-                                      maxHeight: double.infinity,
-                                      alignment: Alignment.bottomLeft,
-                                      child: _HeroTitle(
-                                        title: title,
-                                        subTitle: subTitle,
-                                        tags: tags,
-                                        maxHeight: titleConstraints.maxHeight,
-                                        sourceBadge: sourceBadge,
-                                      ),
+                                  child: Align(
+                                    alignment: Alignment.bottomLeft,
+                                    child: _HeroTitle(
+                                      title: title,
+                                      subTitle: subTitle,
+                                      maxHeight: titleConstraints.maxHeight,
+                                      sourceBadge: sourceBadge,
                                     ),
                                   ),
                                 );
@@ -204,19 +201,9 @@ class _HeroBackdrop extends StatelessWidget {
             offset: Offset(0, parallaxY),
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: CachedNetworkImage(
-                imageUrl: imageUrl ?? '',
-                httpHeaders: headers?.cast<String, String>(),
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                placeholder: (_, __) => ColoredBox(
-                  color: context.elevatedSurfaceColor,
-                  child: const SizedBox.expand(),
-                ),
-                errorBuilder: (_, __, ___) => ColoredBox(
-                  color: context.elevatedSurfaceColor,
-                  child: const Center(child: Icon(Icons.menu_book_rounded)),
-                ),
+              child: _BackdropImage(
+                imageUrl: imageUrl,
+                headers: headers,
               ),
             ),
           ),
@@ -256,102 +243,125 @@ class _HeroTitle extends StatelessWidget {
   const _HeroTitle({
     required this.title,
     required this.subTitle,
-    required this.tags,
     required this.maxHeight,
     this.sourceBadge,
   });
 
   final String title;
   final String? subTitle;
-  final List<String> tags;
   final double maxHeight;
   final String? sourceBadge;
 
   @override
   Widget build(BuildContext context) {
     final onImage = context.onImageColor;
-    // Prefer showing title + author + a few tags; clip only if the cover
-    // column is extremely short (large text scale / tiny width).
-    final titleLines = maxHeight < 72 ? 1 : 2;
-    final showBadge =
-        maxHeight >= 115 && sourceBadge != null && sourceBadge!.trim().isNotEmpty;
-    final showSubtitle =
-        maxHeight >= 64 && subTitle != null && subTitle!.trim().isNotEmpty;
-    final showTags = maxHeight >= 96 && tags.isNotEmpty;
-    final tagLimit = maxHeight < 130 ? 2 : 4;
+    final hasBadge = sourceBadge != null && sourceBadge!.trim().isNotEmpty;
+    final hasSubtitle = subTitle != null && subTitle!.trim().isNotEmpty;
+    final showBadge = hasBadge && maxHeight >= 86;
+    final titleLines = maxHeight < 84 ? 1 : 2;
+    final showSubtitle = hasSubtitle && maxHeight >= 72;
 
-    return ClipRect(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (showBadge) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: context.colorScheme.primary.withValues(alpha: 0.88),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                sourceBadge!,
-                style: AppTypography.meta(context).copyWith(
-                  color: context.colorScheme.onPrimary,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showBadge) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: context.colorScheme.primary.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              sourceBadge!,
+              style: AppTypography.meta(context).copyWith(
+                color: context.colorScheme.onPrimary,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: AppSpacing.xxs),
-          ],
-          Text(
+          ),
+          const SizedBox(height: 5),
+        ],
+        Flexible(
+          child: Text(
             title,
             maxLines: titleLines,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.hero(context).copyWith(color: onImage),
+            style: AppTypography.hero(context).copyWith(
+              color: onImage,
+              height: 1.18,
+            ),
           ),
-          if (showSubtitle) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              subTitle!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.subtitle(
-                context,
-              ).copyWith(color: onImage.withValues(alpha: 0.82)),
-            ),
-          ],
-          if (showTags) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              children: [
-                for (final tag in tags.take(tagLimit))
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: context.semanticColors.imageScrimSoft,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: onImage.withValues(alpha: 0.24),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        TagTranslator.instance.translateTag(tag),
-                        style: AppTypography.meta(
-                          context,
-                        ).copyWith(color: onImage, fontSize: 12),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
+        ),
+        if (showSubtitle) ...[
+          const SizedBox(height: 4),
+          Text(
+            subTitle!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.subtitle(
+              context,
+            ).copyWith(color: onImage.withValues(alpha: 0.84)),
+          ),
         ],
+      ],
+    );
+  }
+}
+
+class _BackdropImage extends StatelessWidget {
+  const _BackdropImage({required this.imageUrl, required this.headers});
+
+  final String? imageUrl;
+  final Map<String, dynamic>? headers;
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = (imageUrl ?? '').trim();
+    final fallback = ColoredBox(
+      color: context.elevatedSurfaceColor,
+      child: const SizedBox.expand(),
+    );
+    if (raw.isEmpty || !raw.startsWith('http')) return fallback;
+
+    final headerMap = headers?.map((k, v) => MapEntry(k, v.toString()));
+    final ImageProvider provider;
+    if (isJmImageUrl(raw)) {
+      final resolved = resolveJmCoverUrls(raw);
+      provider = readerImageProvider(
+        url: resolved.primaryUrl,
+        cacheKey: jmCoverCacheKey(raw),
+        fallbackUrls: resolved.fallbackUrls,
+        headers: headerMap,
+      );
+    } else {
+      final cleanHeaders = headerMap;
+      return CachedNetworkImage(
+        imageUrl: raw,
+        httpHeaders: cleanHeaders,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        placeholder: (_, __) => fallback,
+        errorBuilder: (_, __, ___) => ColoredBox(
+          color: context.elevatedSurfaceColor,
+          child: const Center(child: Icon(Icons.menu_book_rounded)),
+        ),
+      );
+    }
+
+    return Image(
+      image: ResizeImage.resizeIfNeeded(360, null, provider),
+      fit: BoxFit.cover,
+      alignment: Alignment.center,
+      gaplessPlayback: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) return child;
+        return fallback;
+      },
+      errorBuilder: (_, __, ___) => ColoredBox(
+        color: context.elevatedSurfaceColor,
+        child: const Center(child: Icon(Icons.menu_book_rounded)),
       ),
     );
   }

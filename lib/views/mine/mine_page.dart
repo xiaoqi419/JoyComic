@@ -238,7 +238,7 @@ class _MinePageState extends State<MinePage> with AutomaticKeepAliveClientMixin 
                     final info = snapshot.data ?? AppPackageInfo.fallback;
                     final label =
                         snapshot.connectionState == ConnectionState.done
-                        ? 'JoyComic ${info.version}'
+                        ? 'Joy Comic ${info.version}'
                         : '正在读取版本…';
                     return Text(
                       label,

@@ -129,8 +129,8 @@ class _LogViewerPageState extends State<LogViewerPage> {
 
       await Share.shareXFiles(
         [XFile(file.path, mimeType: 'text/plain', name: name)],
-        subject: 'JoyComic 诊断日志',
-        text: 'JoyComic 诊断日志（TXT）',
+        subject: 'Joy Comic 诊断日志',
+        text: 'Joy Comic 诊断日志（TXT）',
         sharePositionOrigin: origin,
         fileNameOverrides: [name],
       );

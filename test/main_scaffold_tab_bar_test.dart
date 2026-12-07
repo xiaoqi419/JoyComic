@@ -63,7 +63,7 @@ void main() {
 
     expect(find.byKey(const Key('main-floating-tab-pill')), findsOneWidget);
     expect(find.byKey(const Key('main-split-search-button')), findsOneWidget);
-    expect(find.text('JoyComic'), findsOneWidget);
+    expect(find.text('Joy Comic'), findsOneWidget);
 
     await tester.tap(find.text('分类').last);
     await tester.pumpAndSettle();
@@ -75,7 +75,7 @@ void main() {
 
     await tester.tap(find.text('首页').last);
     await tester.pumpAndSettle();
-    expect(find.text('JoyComic'), findsOneWidget);
+    expect(find.text('Joy Comic'), findsOneWidget);
   });
 
   testWidgets('split search button navigates to /search', (tester) async {

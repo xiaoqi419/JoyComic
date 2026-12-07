@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../../foundation/reader_config.dart';
 import '../../reader/providers/reader_provider.dart' hide ReaderImage;
@@ -238,8 +239,9 @@ class _ReaderV2VerticalState extends State<ReaderV2Vertical> {
                         ? const NeverScrollableScrollPhysics()
                         : widget.physics,
                     padding: EdgeInsets.zero,
-                    // ignore: deprecated_member_use
-                    cacheExtent: 0,
+                    scrollCacheExtent: ScrollCacheExtent.pixels(
+                      MediaQuery.sizeOf(context).height * 2.0,
+                    ),
                     itemCount: pages.length + 1,
                     itemBuilder: (context, index) {
                       if (index == pages.length) {

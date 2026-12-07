@@ -16,7 +16,7 @@ final class JmImageHealth {
     this.baseCooldown = const Duration(seconds: 10),
   }) : _clock = clock ?? DateTime.now;
 
-  static const _maxCooldown = Duration(seconds: 60);
+  static const _maxCooldown = Duration(minutes: 10);
 
   final DateTime Function() _clock;
   final Duration baseCooldown;
@@ -123,4 +123,4 @@ final class JmImageHealth {
   }
 }
 
-final jmImageHealth = JmImageHealth();
+final jmImageHealth = JmImageHealth(baseCooldown: const Duration(minutes: 2));

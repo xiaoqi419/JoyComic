@@ -21,14 +21,18 @@ class DiskImageCache {
 
   final Directory? _overrideDir;
   Directory? _cacheDir;
+  bool _unavailable = false;
   Future<Directory?>? _resolving;
 
   Future<Directory?> _resolveDir() async {
     if (_overrideDir != null) return _overrideDir;
     if (_cacheDir != null) return _cacheDir;
+    if (_unavailable) return null;
     return _resolving ??= () async {
       try {
-        final base = await getApplicationCacheDirectory();
+        final base = await getApplicationCacheDirectory().timeout(
+          const Duration(milliseconds: 250),
+        );
         final dir = Directory(p.join(base.path, 'joycomic_img_cache'));
         if (!await dir.exists()) {
           await dir.create(recursive: true);
@@ -36,6 +40,7 @@ class DiskImageCache {
         _cacheDir = dir;
         return dir;
       } catch (_) {
+        _unavailable = true;
         return null;
       } finally {
         _resolving = null;

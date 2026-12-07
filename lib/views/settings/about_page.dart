@@ -123,7 +123,7 @@ class _AboutContent extends StatelessWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('关于 JoyComic')),
+      appBar: AppBar(title: const Text('关于 Joy Comic')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           AppSpacing.md,
@@ -170,7 +170,7 @@ class _AboutContent extends StatelessWidget {
           _SectionCard(
             title: '用途与免责声明',
             child: Text(
-              'JoyComic 是一个用于个人漫画阅读、收藏与离线管理的开源客户端。'
+              'Joy Comic 是一个用于个人漫画阅读、收藏与离线管理的开源客户端。'
               '应用只提供内容展示和本地管理能力，内容、版权、可用性及来源服务均由对应服务方负责。'
               '请遵守所在地法律法规和内容服务条款，不要使用本应用侵犯他人权益。',
               style: bodyStyle,
@@ -239,7 +239,7 @@ class _AboutContent extends StatelessWidget {
           const SizedBox(height: 20),
           Center(
             child: Text(
-              'JoyComic · 仅供学习与个人使用',
+              'Joy Comic · 仅供学习与个人使用',
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),

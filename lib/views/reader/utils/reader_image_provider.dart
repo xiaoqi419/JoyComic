@@ -276,8 +276,8 @@ class ReaderNetworkImageProvider
 
   static final Dio _dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 45),
+      connectTimeout: const Duration(seconds: 4),
+      receiveTimeout: const Duration(seconds: 20),
       responseType: ResponseType.bytes,
       // Let HttpClient manage content decompression; callers must not force
       // opaque Accept-Encoding that leaves compressed bytes undecoded.
@@ -378,9 +378,11 @@ class ReaderNetworkImageProvider
             '(len=${payload.length}, magic=${_magic(payload)})',
           );
         }
-        final host = Uri.tryParse(candidate)?.host;
+        final uri = Uri.tryParse(candidate);
+        final host = uri?.host;
         if (isJmImageUrl(candidate) && host != null && host.isNotEmpty) {
           jmImageHealth.recordSuccess(host);
+          jmBaseUrl = '${uri!.scheme}://$host';
         }
         Log.i(
           'Reader bytes ready',

@@ -322,7 +322,7 @@ class JoyComicApp extends StatelessWidget {
       valueListenable: AppData.instance.themeNotifier,
       builder: (context, themeMode, _) {
         return MaterialApp.router(
-          title: 'JoyComic',
+          title: 'Joy Comic',
           debugShowCheckedModeBanner: false,
           routerConfig: appRouter,
           theme: AppTheme.light(),
