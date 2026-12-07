@@ -211,14 +211,6 @@ class _AboutContent extends StatelessWidget {
                 const Divider(height: 1),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.coffee_rounded, color: scheme.primary),
-                  title: const Text('请作者喝杯咖啡'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push('/donate'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
                   leading: Icon(
                     Icons.system_update_rounded,
                     color: scheme.primary,

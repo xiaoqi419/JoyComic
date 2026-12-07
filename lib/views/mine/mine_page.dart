@@ -217,11 +217,6 @@ class _MinePageState extends State<MinePage> with AutomaticKeepAliveClientMixin 
                   onTap: () => _open('/settings'),
                 ),
                 _MenuItem(
-                  icon: Icons.coffee_rounded,
-                  label: '请作者喝杯咖啡',
-                  onTap: () => _open('/donate'),
-                ),
-                _MenuItem(
                   icon: Icons.info_outline_rounded,
                   label: '关于',
                   onTap: () => _open('/about'),

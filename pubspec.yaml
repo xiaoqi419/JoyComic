@@ -117,7 +117,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
-    - assets/donate/
   fonts:
     - family: LXGWWenKai
       fonts:

@@ -1,9 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/network/jm/jm_parsing.dart';
 import 'package:joycomic/network/json_value.dart';
-import 'package:joycomic/theme/app_theme.dart';
-import 'package:joycomic/views/settings/donate_page.dart';
 
 void main() {
   group('tryJsonCount & jsonBestCount', () {
@@ -66,30 +63,6 @@ void main() {
       expect(info, isNotNull);
       expect(info!.views, 8800);
       expect(info.likes, 320);
-    });
-  });
-
-  group('DonatePage', () {
-    testWidgets('renders title and switches between WeChat and Alipay QR channels', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(),
-          home: const DonatePage(),
-        ),
-      );
-
-      expect(find.text('请作者喝杯咖啡'), findsOneWidget);
-      expect(find.text('微信赞赏码'), findsOneWidget);
-      expect(wechatDonateQrAsset, 'assets/donate/wechat_qr.jpg');
-      expect(alipayDonateQrAsset, 'assets/donate/alipay_qr.jpg');
-      expect(find.byType(Image), findsOneWidget);
-
-      await tester.tap(find.text('支付宝赞赏'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('支付宝收款码'), findsOneWidget);
     });
   });
 }
