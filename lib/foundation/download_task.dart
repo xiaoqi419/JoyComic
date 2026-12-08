@@ -268,9 +268,53 @@ bool _looksLikePrintableText(String text) {
   return true;
 }
 
+List<int> _trimIncompleteTrailingUtf8(List<int> bytes) {
+  if (bytes.isEmpty) return bytes;
+  var idx = bytes.length - 1;
+  var contCount = 0;
+  while (idx >= 0 && contCount < 3 && (bytes[idx] & 0xC0) == 0x80) {
+    contCount++;
+    idx--;
+  }
+  if (idx >= 0 && bytes[idx] >= 0xC0) {
+    final lead = bytes[idx];
+    final expectedLen = lead >= 0xF0
+        ? 4
+        : lead >= 0xE0
+        ? 3
+        : 2;
+    if (bytes.length - idx < expectedLen) {
+      return bytes.sublist(0, idx);
+    }
+  }
+  return bytes;
+}
+
+bool _hasLeadingAsciiErrorMarker(List<int> bytes) {
+  final asciiUnits = <int>[];
+  for (final b in bytes) {
+    if (b >= 0x80 || (b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D)) {
+      break;
+    }
+    asciiUnits.add(b);
+  }
+  if (asciiUnits.isEmpty) return false;
+  final prefix = String.fromCharCodes(asciiUnits).trimLeft().toLowerCase();
+  return prefix.startsWith('<!doctype') ||
+      prefix.startsWith('<html') ||
+      prefix.startsWith('<?xml') ||
+      prefix.startsWith('<head') ||
+      prefix.startsWith('<body') ||
+      prefix.startsWith('<script') ||
+      prefix.startsWith('<svg') ||
+      prefix.startsWith('{') ||
+      prefix.startsWith('[');
+}
+
 /// Returns whether leading file bytes look like an HTML/XML/JSON or plain-text
 /// error response rather than an encoded image payload (handling UTF-8 and
-/// UTF-16 BOM prefixes).
+/// UTF-16 BOM prefixes as well as UTF-8 multi-byte characters split across the
+/// leading header read boundary).
 bool looksLikeOfflineMarkupError(List<int> headerBytes) {
   if (headerBytes.isEmpty) return true;
   if (_hasSupportedImageMagic(headerBytes)) return false;
@@ -281,7 +325,10 @@ bool looksLikeOfflineMarkupError(List<int> headerBytes) {
         headerBytes[0] == 0xEF &&
         headerBytes[1] == 0xBB &&
         headerBytes[2] == 0xBF) {
-      text = utf8.decode(headerBytes.sublist(3), allowMalformed: false);
+      text = utf8.decode(
+        _trimIncompleteTrailingUtf8(headerBytes.sublist(3)),
+        allowMalformed: false,
+      );
     } else if (headerBytes.length >= 4 &&
         headerBytes[0] == 0xFF &&
         headerBytes[1] == 0xFE) {
@@ -299,10 +346,20 @@ bool looksLikeOfflineMarkupError(List<int> headerBytes) {
       }
       text = String.fromCharCodes(units);
     } else {
-      text = utf8.decode(headerBytes, allowMalformed: false);
+      text = utf8.decode(
+        _trimIncompleteTrailingUtf8(headerBytes),
+        allowMalformed: false,
+      );
     }
   } on FormatException {
-    return false;
+    return _hasLeadingAsciiErrorMarker(
+      headerBytes.length >= 3 &&
+              headerBytes[0] == 0xEF &&
+              headerBytes[1] == 0xBB &&
+              headerBytes[2] == 0xBF
+          ? headerBytes.sublist(3)
+          : headerBytes,
+    );
   }
   final prefix = text.trimLeft().toLowerCase();
   if (prefix.startsWith('<!doctype') ||

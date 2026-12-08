@@ -80,8 +80,9 @@ void main() {
         '''
         INSERT INTO video_history
           (source_key, video_id, title, cover_url, line_index, episode_index,
-           episode_name, position_ms, duration_ms, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           episode_name, line_name, episode_url, episode_name_explicit,
+           position_ms, duration_ms, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''',
         <Object?>[
           'picacg',
@@ -91,6 +92,9 @@ void main() {
           1,
           3,
           '第4集',
+          'LineB_Explicit',
+          'https://cdn.example/ep4.m3u8',
+          1,
           95000,
           2400000,
           778899,
@@ -150,9 +154,9 @@ void main() {
         'line_index': 1,
         'episode_index': 3,
         'episode_name': '第4集',
-        'line_name': '',
-        'episode_url': '',
-        'episode_name_explicit': null,
+        'line_name': 'LineB_Explicit',
+        'episode_url': 'https://cdn.example/ep4.m3u8',
+        'episode_name_explicit': 1,
         'position_ms': 95000,
         'duration_ms': 2400000,
         'updated_at': 778899,
@@ -186,6 +190,20 @@ void main() {
               'favorited_at': 66,
             },
           ]),
+        )
+        ..addFile(
+          _jsonFile('video_history.json', <Map<String, Object?>>[
+            <String, Object?>{
+              'source_key': 'picacg',
+              'video_id': 'legacy-vod',
+              'title': '旧视频',
+              'line_index': 0,
+              'episode_index': 1,
+              'episode_name': '第2集',
+              'position_ms': 42000,
+              'updated_at': 88,
+            },
+          ]),
         );
 
       importBackupArchive(database, archive);
@@ -210,6 +228,21 @@ void main() {
         'author': '',
         'favorited_at': 66,
         'folder': '默认收藏',
+      });
+      expect(_row(database, 'video_history'), <String, Object?>{
+        'source_key': 'picacg',
+        'video_id': 'legacy-vod',
+        'title': '旧视频',
+        'cover_url': '',
+        'line_index': 0,
+        'episode_index': 1,
+        'episode_name': '第2集',
+        'line_name': '',
+        'episode_url': '',
+        'episode_name_explicit': null,
+        'position_ms': 42000,
+        'duration_ms': 0,
+        'updated_at': 88,
       });
     });
 

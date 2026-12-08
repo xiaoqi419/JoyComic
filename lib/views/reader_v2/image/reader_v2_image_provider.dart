@@ -525,22 +525,32 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
         session.throwIfCancelled();
         session.record('decode', page: page.index, detail: '${bytes.length}');
         final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-        final codec = await decode(buffer);
-        final ui.FrameInfo firstFrame;
         try {
-          firstFrame = await codec.getNextFrame();
+          final codec = await decode(buffer);
+          final ui.FrameInfo firstFrame;
+          try {
+            firstFrame = await codec.getNextFrame();
+          } catch (_) {
+            codec.dispose();
+            rethrow;
+          }
+          if (session.isCancelled) {
+            firstFrame.image.dispose();
+            codec.dispose();
+            session.throwIfCancelled();
+          }
+          ReaderV2PageLoader.confirmDecodeSuccessForKey(page.cacheKey);
+          return _ValidatedFirstFrameCodec(codec, firstFrame);
+        } on ReaderV2Cancelled {
+          rethrow;
         } catch (_) {
-          codec.dispose();
-          rethrow;
-        }
-        ReaderV2PageLoader.confirmDecodeSuccessForKey(page.cacheKey);
-        return _ValidatedFirstFrameCodec(codec, firstFrame);
-      } catch (_) {
-        final recorded = await ReaderV2PageLoader.recordDecodeFailureForKey(
-          page.cacheKey,
-        );
-        if (!recorded || attempt + 1 >= maxAttempts) {
-          rethrow;
+          if (session.isCancelled) rethrow;
+          final recorded = await ReaderV2PageLoader.recordDecodeFailureForKey(
+            page.cacheKey,
+          );
+          if (!recorded || attempt + 1 >= maxAttempts) {
+            rethrow;
+          }
         }
       } finally {
         ReaderV2PageLoader.endDecodeForKey(page.cacheKey);

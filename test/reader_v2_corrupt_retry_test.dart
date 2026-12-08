@@ -389,6 +389,63 @@ void main() {
       ]),
     );
   });
+
+  testWidgets('cancelling load does not delete valid existing DiskImageCache entry (B-04 / R-10 取消任务)', (
+    tester,
+  ) async {
+    final cacheDir = Directory.systemTemp.createTempSync('joycomic-cancel-cache-');
+    DiskImageCache.instance.setDirectoryForTesting(cacheDir);
+    addTearDown(() {
+      DiskImageCache.instance.setDirectoryForTesting(null);
+      if (cacheDir.existsSync()) cacheDir.deleteSync(recursive: true);
+    });
+
+    const page = ReaderV2Page(
+      index: 0,
+      url: 'https://cdn.example/cancel-page.png',
+      cacheKey: 'b04-cancel-keeps-disk-cache',
+    );
+    final session = ReaderV2Session(traceId: 'b04-cancel');
+    final scheduler = ReaderV2Scheduler(session: session);
+    addTearDown(scheduler.dispose);
+
+    final gate = Completer<void>();
+    final loader = ReaderV2PageLoader(
+      candidateFetcher: (_, __, activeSession) async {
+        await gate.future;
+        activeSession.throwIfCancelled();
+        return _valid1x1Png;
+      },
+    );
+    final provider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+
+    await tester.runAsync(() async {
+      await DiskImageCache.instance.write(page.cacheKey, _valid1x1Png);
+      expect(await DiskImageCache.instance.read(page.cacheKey), isNotNull);
+
+      final completer = provider.loadImage(
+        provider,
+        PaintingBinding.instance.instantiateImageCodecWithSize,
+      );
+      final errFuture = _waitForImageError(completer);
+      // Wait for candidateFetcher to start so we cancel while the remote fetch is in flight,
+      // bypassing disk-cache hit in this test only after the load has bypassed or during fetch.
+      session.cancel('chapter switched');
+      gate.complete();
+      final error = await errFuture;
+      expect(error, isA<ReaderV2Cancelled>());
+      expect(
+        await DiskImageCache.instance.read(page.cacheKey),
+        equals(_valid1x1Png),
+      );
+    });
+  });
 }
 
 final class _ThrowingFirstFrameCodec implements ui.Codec {

@@ -121,27 +121,31 @@ Archive exportBackupArchive(Database database) {
   _addJsonFile(
     archive,
     'video_history.json',
-    database
-        .select('''
-          SELECT source_key, video_id, title, cover_url, line_index,
-                 episode_index, episode_name, position_ms, duration_ms, updated_at
-          FROM video_history
-          ''')
-        .map(
-          (row) => <String, Object?>{
-            'source_key': row['source_key'],
-            'video_id': row['video_id'],
-            'title': row['title'],
-            'cover_url': row['cover_url'],
-            'line_index': row['line_index'],
-            'episode_index': row['episode_index'],
-            'episode_name': row['episode_name'],
-            'position_ms': row['position_ms'],
-            'duration_ms': row['duration_ms'],
-            'updated_at': row['updated_at'],
-          },
-        )
-        .toList(),
+      database
+          .select('''
+            SELECT source_key, video_id, title, cover_url, line_index,
+                   episode_index, episode_name, line_name, episode_url,
+                   episode_name_explicit, position_ms, duration_ms, updated_at
+            FROM video_history
+            ''')
+          .map(
+            (row) => <String, Object?>{
+              'source_key': row['source_key'],
+              'video_id': row['video_id'],
+              'title': row['title'],
+              'cover_url': row['cover_url'],
+              'line_index': row['line_index'],
+              'episode_index': row['episode_index'],
+              'episode_name': row['episode_name'],
+              'line_name': row['line_name'],
+              'episode_url': row['episode_url'],
+              'episode_name_explicit': row['episode_name_explicit'],
+              'position_ms': row['position_ms'],
+              'duration_ms': row['duration_ms'],
+              'updated_at': row['updated_at'],
+            },
+          )
+          .toList(),
   );
   return archive;
 }
@@ -283,8 +287,9 @@ void _importBackupFile(Database database, String name, String content) {
         '''
         INSERT OR REPLACE INTO video_history
           (source_key, video_id, title, cover_url, line_index, episode_index,
-           episode_name, position_ms, duration_ms, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           episode_name, line_name, episode_url, episode_name_explicit,
+           position_ms, duration_ms, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''',
         <Object?>[
           _stringValue(item, 'source_key'),
@@ -294,6 +299,9 @@ void _importBackupFile(Database database, String name, String content) {
           _intValue(item, 'line_index'),
           _intValue(item, 'episode_index'),
           _stringValue(item, 'episode_name'),
+          _stringValue(item, 'line_name'),
+          _stringValue(item, 'episode_url'),
+          _nullableBoolIntValue(item, 'episode_name_explicit'),
           _intValue(item, 'position_ms'),
           _intValue(item, 'duration_ms'),
           _intValue(item, 'updated_at'),
@@ -330,6 +338,20 @@ int _intValue(Map<String, Object?> row, String key) {
   if (value is int) return value;
   if (value is num) return value.toInt();
   return int.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+int? _nullableBoolIntValue(Map<String, Object?> row, String key) {
+  final value = row[key];
+  if (value == null) return null;
+  if (value is bool) return value ? 1 : 0;
+  if (value is int) return value != 0 ? 1 : 0;
+  if (value is num) return value != 0 ? 1 : 0;
+  final parsed = int.tryParse(value.toString());
+  if (parsed != null) return parsed != 0 ? 1 : 0;
+  final normalized = value.toString().trim().toLowerCase();
+  if (normalized == 'true') return 1;
+  if (normalized == 'false') return 0;
+  return null;
 }
 
 /// WebDAV 同步服务。

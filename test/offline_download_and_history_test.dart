@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -334,5 +335,63 @@ void main() {
       findDownload: (_, __, ___) => task,
     );
     expect(resumed.type, ReaderType.network);
+  });
+
+  test('UTF-8 JSON/text error with Chinese character split at byte 64 fails offline integrity checks (R-08 多字节响应)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-utf8-split64-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    // Build a UTF-8 JSON error whose byte #64 falls inside a 3-byte Chinese character.
+    // '{"error":"' (10 bytes) + 17 * '啊' (51 bytes) = 61 bytes; 18th '啊' spans bytes 61..63, 19th '啊' spans 64..66.
+    // Use prefix of length 62 before '啊' so bytes 62, 63 are partial (first 2 bytes of '啊') inside 64-byte slice!
+    const payload = '{"error":"1234567890123456789012345678901234567890123456789012啊"}';
+    final bytes = utf8.encode(payload);
+    // Offset check: 10 + 52 = 62 ASCII bytes, so index 62..64 is the 3-byte char '啊' (split across byte 64).
+    expect(bytes.length, greaterThan(64));
+
+    final splitJsonFile = File(p.join(dir.path, '000001.jpg'));
+    await splitJsonFile.writeAsBytes(bytes);
+
+    final task = DownloadTask(
+      id: 8,
+      comicId: 'c8',
+      sourceKey: 'jm',
+      chapterId: 'ep-8',
+      title: 'Split UTF8 Error',
+      chapterTitle: '第8话',
+      pageUrls: const <String>['https://img/0.jpg'],
+      completedCount: 1,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    final integrity = inspectOfflineDownloadFiles(task);
+    expect(integrity.isComplete, isFalse);
+    expect(integrity.emptyCount, 1);
+    expect(() => ComicState.fromDownload(task), throwsStateError);
+
+    const record = ReadRecord(
+      source: 'jm',
+      comic: 'c8',
+      title: 'Split UTF8 Error',
+      chapterId: 'ep-8',
+      chapterTitle: '第8话',
+      pageNo: 0,
+      updatedAt: 5000,
+    );
+    final resumed = resolveReadRecordState(
+      record,
+      findDownload: (_, __, ___) => task,
+    );
+    expect(resumed.type, ReaderType.network);
+
+    // Also test a pure Chinese message without '{' prefix split at byte 64!
+    final pureChinese = '${'一' * 21}二${'错' * 10}'; // 63 bytes before '错' -> byte 63 is lead byte of '错', 64 splits it!
+    final splitChineseFile = File(p.join(dir.path, '000002.jpg'));
+    await splitChineseFile.writeAsBytes(utf8.encode(pureChinese));
+    expect(await isUsableOfflinePageFile(splitChineseFile), isFalse);
+    expect(isUsableOfflinePageFileSync(splitChineseFile), isFalse);
   });
 }

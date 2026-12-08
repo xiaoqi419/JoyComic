@@ -1043,6 +1043,66 @@ void main() {
         expect(await File(task.localPagePaths[1]).readAsBytes(), <int>[1, 2, 3, 4]);
       },
     );
+
+    test(
+      'skips primary returning HTTP 200 UTF-8 Chinese JSON split at byte 64 and saves valid fallback (R-08 多字节响应)',
+      () async {
+        final db = sqlite3.openInMemory();
+        final root = await Directory.systemTemp.createTemp('joycomic-r08-utf8-');
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(db.dispose);
+        addTearDown(() async {
+          await server.close(force: true);
+          if (await root.exists()) await root.delete(recursive: true);
+        });
+        final requestedPaths = <String>[];
+        const jsonSplitPayload =
+            '{"error":"1234567890123456789012345678901234567890123456789012图片不可用"}';
+        unawaited(() async {
+          await for (final request in server) {
+            requestedPaths.add(request.uri.path);
+            request.response.statusCode = HttpStatus.ok;
+            if (request.uri.path == '/primary-utf8-split.jpg') {
+              request.response.headers.contentType = ContentType.json;
+              request.response.write(jsonSplitPayload);
+            } else {
+              request.response.add(<int>[1, 2, 3, 4]);
+            }
+            await request.response.close();
+          }
+        }());
+        JoyDatabase.migrateDownloads(db);
+        final helper = DownloadHelper(db);
+        final p1 = 'http://${server.address.host}:${server.port}/primary-utf8-split.jpg';
+        final f1 = 'http://${server.address.host}:${server.port}/fallback-utf8-ok.jpg';
+        final source = ComicSource.named(
+          name: 'Utf8SplitFallback',
+          key: 'test',
+          filePath: 'test',
+          loadComicPages: (_, __) async => Res<List<String>>(<String>[p1]),
+          getImageLoadingConfig: (_, __, ___) => <String, dynamic>{
+            'fallbackUrls': <String>[f1],
+          },
+        );
+        final manager = _manager(helper, root, source);
+        addTearDown(manager.dispose);
+        await manager.initialize();
+
+        final task = await manager.enqueue(
+          sourceKey: 'test',
+          comicId: 'comic-r08-utf8',
+          chapterId: 'ep-r08-utf8',
+          title: 'R08 UTF8',
+          coverUrl: '',
+          chapterTitle: 'R08 UTF8',
+        );
+        await manager.whenIdle();
+
+        expect(task.status, DownloadStatus.completed);
+        expect(requestedPaths, <String>['/primary-utf8-split.jpg', '/fallback-utf8-ok.jpg']);
+        expect(await File(task.localPagePaths.single).readAsBytes(), <int>[1, 2, 3, 4]);
+      },
+    );
   });
 }
 

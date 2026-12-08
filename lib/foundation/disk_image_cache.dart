@@ -25,6 +25,13 @@ class DiskImageCache {
   bool _unavailable = false;
   Future<Directory?>? _resolving;
 
+  @visibleForTesting
+  void setDirectoryForTesting(Directory? directory) {
+    _cacheDir = directory;
+    _unavailable = false;
+    _resolving = null;
+  }
+
   Future<Directory?> _resolveDir() async {
     if (_overrideDir != null) return _overrideDir;
     if (_cacheDir != null) return _cacheDir;
