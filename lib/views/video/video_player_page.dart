@@ -502,12 +502,21 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         resolvedLine = resolved.lineIndex;
         resolvedEp = resolved.episodeIndex;
         final savedEpName = savedHistory?.episodeName.trim().toLowerCase() ?? '';
-        final resolvedEpName = resolved.episode?.name.trim().toLowerCase() ?? '';
+        final resolvedEpisode = resolved.episode;
+        final resolvedEpName =
+            resolvedEpisode?.name.trim().toLowerCase() ?? '';
         matchesSavedHistory =
             preferSavedHistory &&
             (savedEpName.isNotEmpty
-                ? resolvedEpName == savedEpName
-                : resolved.episodeIndex == savedHistory.episodeIndex);
+                ? (resolvedEpisode != null && !resolvedEpisode.hasExplicitName
+                      // Legacy rows stored display-generated names ("第N集") for bare URLs:
+                      // require the exact original line + index so another line's explicit name cannot hijack.
+                      ? resolved.lineIndex == savedHistory.lineIndex &&
+                            resolved.episodeIndex == savedHistory.episodeIndex &&
+                            resolvedEpName == savedEpName
+                      : resolvedEpName == savedEpName)
+                : resolved.lineIndex == savedHistory.lineIndex &&
+                      resolved.episodeIndex == savedHistory.episodeIndex);
         if (matchesSavedHistory && savedHistory.positionMs > 0) {
           resumePos = Duration(milliseconds: savedHistory.positionMs);
         }
@@ -793,7 +802,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         coverUrl: detail.coverUrl,
         lineIndex: _selectedLineIndex,
         episodeIndex: _selectedEpisodeIndex,
-        episodeName: episode?.name ?? '',
+        episodeName:
+            (episode != null && episode.hasExplicitName) ? episode.name : '',
         positionMs: position.inMilliseconds,
         durationMs: duration.inMilliseconds,
         updatedAt: DateTime.now().millisecondsSinceEpoch,

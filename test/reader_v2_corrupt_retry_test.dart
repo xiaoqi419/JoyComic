@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -166,6 +167,176 @@ void main() {
 
     expect(requestedUrls.last, 'https://good.example/page1.jpg');
   });
+
+  testWidgets('first-frame codec failure triggers fallback URL immediately (B-04 余项 ①)', (
+    tester,
+  ) async {
+    final requestedUrls = <String>[];
+    final loader = ReaderV2PageLoader(
+      candidateFetcher: (url, _, __) async {
+        requestedUrls.add(url);
+        return _valid1x1Png;
+      },
+    );
+    final session = ReaderV2Session(traceId: 'b04-first-frame-fail');
+    final scheduler = ReaderV2Scheduler(session: session);
+    addTearDown(scheduler.dispose);
+
+    const page = ReaderV2Page(
+      index: 0,
+      url: 'https://bad-frame.example/1.png',
+      fallbackUrls: <String>['https://good-frame.example/1.png'],
+      cacheKey: 'b04-first-frame-key',
+    );
+    final provider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+
+    var decodeCalls = 0;
+    await tester.runAsync(() async {
+      final completer = provider.loadImage(provider, (
+        ui.ImmutableBuffer buffer, {
+        ui.TargetImageSize Function(int, int)? getTargetSize,
+      }) async {
+        decodeCalls++;
+        if (decodeCalls == 1) {
+          return _ThrowingFirstFrameCodec();
+        }
+        return PaintingBinding.instance.instantiateImageCodecWithSize(
+          buffer,
+          getTargetSize: getTargetSize,
+        );
+      });
+      final imageInfo = await _waitForImageSuccess(completer);
+      expect(imageInfo.image.width, 1);
+      expect(imageInfo.image.height, 1);
+      imageInfo.dispose();
+    });
+
+    expect(
+      requestedUrls,
+      <String>['https://bad-frame.example/1.png', 'https://good-frame.example/1.png'],
+    );
+  });
+
+  testWidgets('manual retry re-attempts recovered primary URL even when fallback stays unreachable (B-04 余项 ②)', (
+    tester,
+  ) async {
+    var primaryRecovered = false;
+    final requestedUrls = <String>[];
+    final loader = ReaderV2PageLoader(
+      candidateFetcher: (url, _, __) async {
+        requestedUrls.add(url);
+        if (url == 'https://primary.example/1.png') {
+          return primaryRecovered
+              ? _valid1x1Png
+              : Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 99, 99]);
+        }
+        throw const SocketException('fallback offline');
+      },
+    );
+    final session = ReaderV2Session(traceId: 'b04-manual-recover');
+    final scheduler = ReaderV2Scheduler(session: session);
+    addTearDown(scheduler.dispose);
+
+    const page = ReaderV2Page(
+      index: 0,
+      url: 'https://primary.example/1.png',
+      fallbackUrls: <String>['https://fallback-offline.example/1.png'],
+      cacheKey: 'b04-recover-key',
+    );
+
+    final firstProvider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+    await tester.runAsync(() async {
+      final err = await _waitForImageError(
+        firstProvider.loadImage(
+          firstProvider,
+          PaintingBinding.instance.instantiateImageCodecWithSize,
+        ),
+      );
+      expect(err, isNotNull);
+    });
+
+    // Primary recovers while fallback remains down; user taps manual retry (which calls evictCache).
+    primaryRecovered = true;
+    await ReaderV2PageLoader.evictCache(page.cacheKey);
+    final retryProvider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+    await tester.runAsync(() async {
+      final imageInfo = await _waitForImageSuccess(
+        retryProvider.loadImage(
+          retryProvider,
+          PaintingBinding.instance.instantiateImageCodecWithSize,
+        ),
+      );
+      expect(imageInfo.image.width, 1);
+      imageInfo.dispose();
+    });
+    expect(requestedUrls.last, 'https://primary.example/1.png');
+  });
+
+  test('evicted preloaded page drops pending decode metadata and does not write detached bytes to disk (R-10)', () async {
+    final loader = ReaderV2PageLoader(
+      maxCacheBytes: _valid1x1Png.length,
+      candidateFetcher: (_, __, ___) async => _valid1x1Png,
+    );
+    final session = ReaderV2Session(traceId: 'r10-budget');
+
+    const page0 = ReaderV2Page(
+      index: 0,
+      url: 'https://cdn.example/0.png',
+      cacheKey: 'r10-page-0',
+    );
+    const page1 = ReaderV2Page(
+      index: 1,
+      url: 'https://cdn.example/1.png',
+      cacheKey: 'r10-page-1',
+    );
+
+    await loader.load(page0, session);
+    expect(loader.bytesCacheEntryCount, 1);
+    expect(loader.pendingDecodeCount, 1);
+
+    await loader.load(page1, session);
+    // Page 0 was evicted from _bytesCache; its pending-decode entry must be removed too.
+    expect(loader.bytesCacheEntryCount, 1);
+    expect(loader.pendingDecodeCount, 1);
+    await DiskImageCache.instance.delete('r10-page-0');
+
+    loader.confirmDecodeSuccess('r10-page-0');
+    expect(await DiskImageCache.instance.read('r10-page-0'), isNull);
+  });
+}
+
+final class _ThrowingFirstFrameCodec implements ui.Codec {
+  @override
+  int get frameCount => 1;
+
+  @override
+  int get repetitionCount => 0;
+
+  @override
+  Future<ui.FrameInfo> getNextFrame() {
+    return Future<ui.FrameInfo>.error(StateError('corrupt frame 0'));
+  }
+
+  @override
+  void dispose() {}
 }
 
 Future<Object?> _waitForImageError(ImageStreamCompleter streamCompleter) {

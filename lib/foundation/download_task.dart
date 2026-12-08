@@ -227,7 +227,9 @@ bool looksLikeOfflineMarkupError(List<int> headerBytes) {
       prefix.startsWith('<head') ||
       prefix.startsWith('<body') ||
       prefix.startsWith('<script') ||
-      prefix.startsWith('<svg');
+      prefix.startsWith('<svg') ||
+      prefix.startsWith('{') ||
+      prefix.startsWith('[');
 }
 
 bool _containsSubsequence(List<int> haystack, List<int> needle) {

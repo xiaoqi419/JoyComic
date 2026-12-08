@@ -915,6 +915,66 @@ void main() {
         expect(task.status, DownloadStatus.failed);
       },
     );
+
+    test(
+      'skips primary returning HTTP 200 JSON error and saves valid fallback image (R-08 / B-07, B-08 余项)',
+      () async {
+        final db = sqlite3.openInMemory();
+        final root = await Directory.systemTemp.createTemp('joycomic-r08-json-');
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(db.dispose);
+        addTearDown(() async {
+          await server.close(force: true);
+          if (await root.exists()) await root.delete(recursive: true);
+        });
+        final requestedPaths = <String>[];
+        unawaited(() async {
+          await for (final request in server) {
+            requestedPaths.add(request.uri.path);
+            request.response.statusCode = HttpStatus.ok;
+            if (request.uri.path == '/primary-json.jpg') {
+              request.response.write('{"error":"image unavailable"}');
+            } else {
+              request.response.add(<int>[1, 2, 3, 4]);
+            }
+            await request.response.close();
+          }
+        }());
+        JoyDatabase.migrateDownloads(db);
+        final helper = DownloadHelper(db);
+        final primaryUrl = 'http://${server.address.host}:${server.port}/primary-json.jpg';
+        final fallbackUrl = 'http://${server.address.host}:${server.port}/fallback-ok.jpg';
+        final source = ComicSource.named(
+          name: 'JsonFallbackTest',
+          key: 'test',
+          filePath: 'test',
+          loadComicPages: (_, __) async => Res<List<String>>(<String>[primaryUrl]),
+          getImageLoadingConfig: (_, __, ___) => <String, dynamic>{
+            'fallbackUrls': <String>[fallbackUrl],
+          },
+        );
+        final manager = _manager(helper, root, source);
+        addTearDown(manager.dispose);
+        await manager.initialize();
+
+        final task = await manager.enqueue(
+          sourceKey: 'test',
+          comicId: 'comic-r08-json',
+          chapterId: 'ep-r08-json',
+          title: 'R08 JSON',
+          coverUrl: '',
+          chapterTitle: 'R08 JSON',
+        );
+        await manager.whenIdle();
+
+        expect(task.status, DownloadStatus.completed);
+        expect(requestedPaths, <String>['/primary-json.jpg', '/fallback-ok.jpg']);
+        expect(
+          await File(task.localPagePaths.single).readAsBytes(),
+          <int>[1, 2, 3, 4],
+        );
+      },
+    );
   });
 }
 

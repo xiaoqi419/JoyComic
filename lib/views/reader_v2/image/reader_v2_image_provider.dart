@@ -38,27 +38,53 @@ final class ReaderV2PageLoader {
   static final List<WeakReference<ReaderV2PageLoader>> _activeLoaders =
       <WeakReference<ReaderV2PageLoader>>[];
 
+  static const int maxPendingEntries = 64;
+  static const int maxFailedCandidateEntries = 64;
+  static const Duration decodeFailureTtl = Duration(seconds: 60);
+
   final ReaderV2CandidateFetcher _candidateFetcher;
   final int maxCacheBytes;
   final LinkedHashMap<String, Uint8List> _bytesCache =
       LinkedHashMap<String, Uint8List>();
-  final Map<
-    String,
-    ({String url, bool isJm, bool hasFallbacks, Uint8List bytes})
-  > _pendingDecode = <
-    String,
-    ({String url, bool isJm, bool hasFallbacks, Uint8List bytes})
-  >{};
-  final Map<String, Set<String>> _decodeFailedCandidates =
-      <String, Set<String>>{};
+  final LinkedHashMap<String, ({String url, bool isJm, bool hasFallbacks})>
+  _pendingDecode =
+      LinkedHashMap<String, ({String url, bool isJm, bool hasFallbacks})>();
+  final LinkedHashMap<String, Map<String, DateTime>> _decodeFailedCandidates =
+      LinkedHashMap<String, Map<String, DateTime>>();
   int _cacheBytes = 0;
 
-  void evictMemory(String cacheKey) {
+  @visibleForTesting
+  int get bytesCacheEntryCount => _bytesCache.length;
+
+  @visibleForTesting
+  int get pendingDecodeCount => _pendingDecode.length;
+
+  void evictMemory(String cacheKey, {bool clearFailedCandidates = false}) {
     final removed = _bytesCache.remove(cacheKey);
     if (removed != null) {
       _cacheBytes -= removed.length;
     }
     _pendingDecode.remove(cacheKey);
+    if (clearFailedCandidates) {
+      _decodeFailedCandidates.remove(cacheKey);
+    }
+  }
+
+  void _recordPendingDecode(
+    String cacheKey, {
+    required String url,
+    required bool isJm,
+    required bool hasFallbacks,
+  }) {
+    _pendingDecode.remove(cacheKey);
+    _pendingDecode[cacheKey] = (
+      url: url,
+      isJm: isJm,
+      hasFallbacks: hasFallbacks,
+    );
+    while (_pendingDecode.length > maxPendingEntries) {
+      _pendingDecode.remove(_pendingDecode.keys.first);
+    }
   }
 
   void confirmDecodeSuccess(String cacheKey) {
@@ -69,7 +95,10 @@ final class ReaderV2PageLoader {
       isJm: pending.isJm,
       hasFallbacks: pending.hasFallbacks,
     );
-    unawaited(DiskImageCache.instance.write(cacheKey, pending.bytes));
+    final bytes = _bytesCache[cacheKey];
+    if (bytes != null) {
+      unawaited(DiskImageCache.instance.write(cacheKey, bytes));
+    }
   }
 
   bool recordDecodeFailure(String cacheKey) {
@@ -79,9 +108,12 @@ final class ReaderV2PageLoader {
       _cacheBytes -= removedBytes.length;
     }
     if (pending == null) return false;
-    _decodeFailedCandidates
-        .putIfAbsent(cacheKey, () => <String>{})
-        .add(pending.url);
+    final existing = _decodeFailedCandidates.remove(cacheKey) ?? <String, DateTime>{};
+    existing[pending.url] = DateTime.now();
+    _decodeFailedCandidates[cacheKey] = existing;
+    while (_decodeFailedCandidates.length > maxFailedCandidateEntries) {
+      _decodeFailedCandidates.remove(_decodeFailedCandidates.keys.first);
+    }
     _recordCandidateFailure(
       pending.url,
       StateError('invalid image decode'),
@@ -108,9 +140,10 @@ final class ReaderV2PageLoader {
       if (loader.recordDecodeFailure(cacheKey)) {
         recorded = true;
       }
+      loader.evictMemory(cacheKey);
       return false;
     });
-    await evictCache(cacheKey);
+    await DiskImageCache.instance.delete(cacheKey);
     return recorded;
   }
 
@@ -118,7 +151,7 @@ final class ReaderV2PageLoader {
     _activeLoaders.removeWhere((ref) {
       final loader = ref.target;
       if (loader == null) return true;
-      loader.evictMemory(cacheKey);
+      loader.evictMemory(cacheKey, clearFailedCandidates: true);
       return false;
     });
     await DiskImageCache.instance.delete(cacheKey);
@@ -181,11 +214,20 @@ final class ReaderV2PageLoader {
                     .imageHealth('shared-media')
                     .orderUrls(rawCandidates)
               : rawCandidates);
-    final failedDecode = _decodeFailedCandidates[page.cacheKey];
-    final candidates = (failedDecode != null && failedDecode.isNotEmpty)
+    final failedEntries = _decodeFailedCandidates[page.cacheKey];
+    if (failedEntries != null && failedEntries.isNotEmpty) {
+      final now = DateTime.now();
+      failedEntries.removeWhere(
+        (_, failedAt) => now.difference(failedAt) >= decodeFailureTtl,
+      );
+      if (failedEntries.isEmpty) {
+        _decodeFailedCandidates.remove(page.cacheKey);
+      }
+    }
+    final candidates = (failedEntries != null && failedEntries.isNotEmpty)
         ? () {
             final untried = orderedCandidates
-                .where((url) => !failedDecode.contains(url))
+                .where((url) => !failedEntries.containsKey(url))
                 .toList(growable: false);
             return untried.isNotEmpty ? untried : orderedCandidates;
           }()
@@ -209,12 +251,14 @@ final class ReaderV2PageLoader {
         }
         session.record('bytes', page: page.index, detail: '${bytes.length}');
         _store(page.cacheKey, bytes);
-        _pendingDecode[page.cacheKey] = (
-          url: candidate,
-          isJm: jmRequest,
-          hasFallbacks: page.fallbackUrls.isNotEmpty,
-          bytes: bytes,
-        );
+        if (bytes.length <= maxCacheBytes) {
+          _recordPendingDecode(
+            page.cacheKey,
+            url: candidate,
+            isJm: jmRequest,
+            hasFallbacks: page.fallbackUrls.isNotEmpty,
+          );
+        }
         return bytes;
       } catch (error, stackTrace) {
         if (error is ReaderV2Cancelled) rethrow;
@@ -293,6 +337,7 @@ final class ReaderV2PageLoader {
       final oldestKey = _bytesCache.keys.first;
       final removed = _bytesCache.remove(oldestKey);
       if (removed != null) _cacheBytes -= removed.length;
+      _pendingDecode.remove(oldestKey);
     }
   }
 
@@ -443,8 +488,15 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       try {
         final codec = await decode(buffer);
+        final ui.FrameInfo firstFrame;
+        try {
+          firstFrame = await codec.getNextFrame();
+        } catch (_) {
+          codec.dispose();
+          rethrow;
+        }
         ReaderV2PageLoader.confirmDecodeSuccessForKey(page.cacheKey);
-        return codec;
+        return _ValidatedFirstFrameCodec(codec, firstFrame);
       } catch (_) {
         final recorded = await ReaderV2PageLoader.recordDecodeFailureForKey(
           page.cacheKey,
@@ -455,5 +507,35 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
       }
     }
     throw StateError('image decode exhausted all candidates');
+  }
+}
+
+final class _ValidatedFirstFrameCodec implements ui.Codec {
+  _ValidatedFirstFrameCodec(this._inner, this._firstFrame);
+
+  final ui.Codec _inner;
+  ui.FrameInfo? _firstFrame;
+
+  @override
+  int get frameCount => _inner.frameCount;
+
+  @override
+  int get repetitionCount => _inner.repetitionCount;
+
+  @override
+  Future<ui.FrameInfo> getNextFrame() {
+    final first = _firstFrame;
+    if (first != null) {
+      _firstFrame = null;
+      return SynchronousFuture<ui.FrameInfo>(first);
+    }
+    return _inner.getNextFrame();
+  }
+
+  @override
+  void dispose() {
+    _firstFrame?.image.dispose();
+    _firstFrame = null;
+    _inner.dispose();
   }
 }

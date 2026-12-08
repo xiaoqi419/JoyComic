@@ -244,4 +244,47 @@ void main() {
     );
     expect(resumed.type, ReaderType.network);
   });
+
+  test('JSON error payloads saved as image files fail offline integrity, reader state, and history resume (R-08 / B-07, B-08 余项)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-json-err-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final jsonErrFile = File(p.join(dir.path, '000001.jpg'));
+    await jsonErrFile.writeAsString('{"error":"image unavailable"}');
+
+    final task = DownloadTask(
+      id: 6,
+      comicId: 'c6',
+      sourceKey: 'jm',
+      chapterId: 'ep-6',
+      title: 'JSON Error Page',
+      chapterTitle: '第6话',
+      pageUrls: const <String>['https://img/0.jpg'],
+      completedCount: 1,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    final integrity = inspectOfflineDownloadFiles(task);
+    expect(integrity.isComplete, isFalse);
+    expect(integrity.emptyCount, 1);
+    expect(() => ComicState.fromDownload(task), throwsStateError);
+
+    const record = ReadRecord(
+      source: 'jm',
+      comic: 'c6',
+      title: 'JSON Error Page',
+      chapterId: 'ep-6',
+      chapterTitle: '第6话',
+      pageNo: 0,
+      updatedAt: 3000,
+    );
+    final resumed = resolveReadRecordState(
+      record,
+      findDownload: (_, __, ___) => task,
+    );
+    expect(resumed.type, ReaderType.network);
+  });
 }

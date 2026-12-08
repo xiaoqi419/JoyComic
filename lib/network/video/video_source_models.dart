@@ -150,6 +150,20 @@ class UnifiedVideoDetail {
           );
         }
       }
+      // Guard legacy history records created for bare-URL lines whose display
+      // number matches cleanName at the recorded index: stay on safeLine rather
+      // than hopping to another line that happens to carry an explicit name.
+      if (episodeIndex >= 0 && episodeIndex < preferredEpisodes.length) {
+        final atIndex = preferredEpisodes[episodeIndex];
+        if (!atIndex.hasExplicitName &&
+            atIndex.name.trim().toLowerCase() == cleanName) {
+          return (
+            lineIndex: safeLine,
+            episodeIndex: episodeIndex,
+            episode: atIndex,
+          );
+        }
+      }
       for (var li = 0; li < lines.length; li++) {
         if (li == safeLine) continue;
         final eps = lines[li].episodes;

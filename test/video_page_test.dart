@@ -2322,6 +2322,96 @@ void main() {
     expect(seenCalls.last.source, 'https://b.example/1.m3u8');
     expect(seenCalls.last.initialPos, const Duration(seconds: 50));
   });
+
+  testWidgets('VideoPlayerPage history resume on bare-URL line does not jump to explicit episode on another line (B-06 回归)', (
+    tester,
+  ) async {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    JoyDatabase.migrateCore(db);
+    final history = VideoHistoryHelper(db);
+
+    final mixedLines = parseMacCmsPlayLines(
+      playFrom: r'LineA_Bare$$$LineB_Explicit',
+      playUrl:
+          r'https://a.example/1.m3u8#https://a.example/2.m3u8'
+          r'$$$第1集$https://b.example/1.m3u8#第2集$https://b.example/2.m3u8',
+    );
+    expect(mixedLines[0].episodes[1].name, '第2集');
+    expect(mixedLines[0].episodes[1].hasExplicitName, isFalse);
+    expect(mixedLines[1].episodes[1].hasExplicitName, isTrue);
+
+    // Case 1: Legacy history row storing auto-generated '第2集' on bare-URL LineA (lineIndex 0, ep 1).
+    history.upsert(
+      const VideoHistoryRecord(
+        sourceKey: 'picacg',
+        videoId: 'b06-mixed-lines',
+        title: 'B06 Mixed Lines',
+        lineIndex: 0,
+        episodeIndex: 1,
+        episodeName: '第2集',
+        positionMs: 120000,
+        durationMs: 240000,
+        updatedAt: 1000,
+      ),
+    );
+
+    String? resumedSource;
+    Duration? resumedPosition;
+    void Function(String mediaKey, Duration position, Duration duration)?
+        reportProgress;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b06-mixed-lines',
+          sourceKey: 'picacg',
+          historyHelper: history,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b06-mixed-lines',
+              title: 'B06 Mixed Lines',
+              description: '',
+              coverUrl: '',
+              lines: mixedLines,
+            ),
+          ),
+          mediaKitBuilder: (
+            _,
+            source,
+            __,
+            initialPos,
+            onProgress,
+            ___,
+            ____,
+          ) {
+            resumedSource = source;
+            resumedPosition = initialPos;
+            reportProgress = onProgress;
+            return Text('mk:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(resumedSource, 'https://a.example/2.m3u8');
+    expect(resumedPosition, const Duration(minutes: 2));
+
+    // Case 2: Updating progress on bare-URL LineA clears stored authoritative episodeName and still resumes on LineA.
+    reportProgress!(
+      '0:1',
+      const Duration(seconds: 150),
+      const Duration(minutes: 5),
+    );
+    final updatedRecord = history.find('picacg', 'b06-mixed-lines')!;
+    expect(updatedRecord.lineIndex, 0);
+    expect(updatedRecord.episodeIndex, 1);
+    expect(updatedRecord.episodeName, '');
+    expect(updatedRecord.positionMs, 150000);
+  });
 }
 
 class _StatefulProbePlayer extends StatefulWidget {
