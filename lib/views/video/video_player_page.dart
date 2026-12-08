@@ -564,20 +564,6 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
     final loadGen = _loadGeneration;
     final playbackGen = ++_playbackGeneration;
-    setState(() {
-      _selectedLineIndex = resolved.lineIndex;
-      _selectedEpisodeIndex = resolved.episodeIndex;
-      _resumePosition = Duration.zero;
-      _qualityVariants = const <HlsVariant>[];
-      _selectedQualityUri = null;
-      _qualityMasterUri = null;
-      _directFallbackSource = null;
-      _useWebView = false;
-      _webFailed = false;
-      _error = null;
-    });
-    _saveHistoryRecord(position: Duration.zero, duration: Duration.zero);
-
     final uri = safeRemoteHttpUri(
       episode.url,
       base: _sourceType == VideoSourceType.jm ? Uri.parse(_fullUrl) : null,
@@ -591,10 +577,23 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (!allowed) {
       setState(() {
         _error = '播放地址安全校验未通过或域名解析失败';
-        _useWebView = false;
       });
       return;
     }
+
+    setState(() {
+      _selectedLineIndex = resolved.lineIndex;
+      _selectedEpisodeIndex = resolved.episodeIndex;
+      _resumePosition = Duration.zero;
+      _qualityVariants = const <HlsVariant>[];
+      _selectedQualityUri = null;
+      _qualityMasterUri = null;
+      _directFallbackSource = null;
+      _useWebView = false;
+      _webFailed = false;
+      _error = null;
+    });
+    _saveHistoryRecord(position: Duration.zero, duration: Duration.zero);
     unawaited(_discoverHlsQualities(uri, loadGen, playbackGen));
   }
 
@@ -833,7 +832,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
+                          color: foreground.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -1054,10 +1053,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         return builder(context, source, onFailure);
       }
       return MediaKitVideoPlayer(
-        key: ValueKey<String>(
-          'mk:${_sourceType.key}:${widget.videoId}:$_selectedLineIndex:$_selectedEpisodeIndex:$source',
-        ),
+        key: ValueKey<String>('mk:${_sourceType.key}:${widget.videoId}'),
         source: source,
+        httpHeaders: _sourceType == VideoSourceType.jm && _fullUrl.isNotEmpty
+            ? <String, String>{'Referer': _fullUrl}
+            : const <String, String>{},
         title: title,
         initialPosition: _resumePosition,
         isFullscreen: _isFullscreen,
@@ -1088,14 +1088,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       }
     }
     if (_webFailed || _sourceType == VideoSourceType.picacg) {
+      final semantic = context.semanticColors;
       return ColoredBox(
-        color: Colors.black,
+        color: semantic.readerCanvas,
         child: Center(
           child: Text(
             _sourceType == VideoSourceType.picacg
                 ? (_error ?? '暂无可播放的线路，请切换其他线路或用浏览器打开')
                 : '网页播放失败，请使用浏览器打开',
-            style: const TextStyle(color: Colors.white),
+            style: TextStyle(color: semantic.readerControlForeground),
             textAlign: TextAlign.center,
           ),
         ),
@@ -1651,15 +1652,20 @@ class VideoLoadingSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    final foreground = semantic.readerControlForeground;
     return ColoredBox(
-      color: Colors.black,
+      color: semantic.readerCanvas,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const CircularProgressIndicator(color: Colors.white),
+            CircularProgressIndicator(color: foreground),
             const SizedBox(height: 12),
-            Text(message, style: const TextStyle(color: Colors.white70)),
+            Text(
+              message,
+              style: TextStyle(color: foreground.withValues(alpha: 0.72)),
+            ),
           ],
         ),
       ),

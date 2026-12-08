@@ -74,11 +74,11 @@ class VideoEpisodePanel extends StatelessWidget {
                           label: Text(lines[index].name),
                           selected: selected,
                           selectedColor: scheme.primary,
-                          backgroundColor: Colors.white.withValues(alpha: 0.08),
+                          backgroundColor: foreground.withValues(alpha: 0.08),
                           side: BorderSide(
                             color: selected
                                 ? scheme.primary
-                                : Colors.white.withValues(alpha: 0.16),
+                                : foreground.withValues(alpha: 0.16),
                           ),
                           labelStyle: TextStyle(
                             fontSize: 12,
@@ -150,12 +150,12 @@ class VideoEpisodePanel extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: selected
                             ? scheme.primary.withValues(alpha: 0.22)
-                            : Colors.white.withValues(alpha: 0.08),
+                            : foreground.withValues(alpha: 0.08),
                         borderRadius: AppRadius.brSm,
                         border: Border.all(
                           color: selected
                               ? scheme.primary
-                              : Colors.white.withValues(alpha: 0.16),
+                              : foreground.withValues(alpha: 0.16),
                         ),
                       ),
                       child: Text(

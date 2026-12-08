@@ -8,12 +8,15 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../foundation/log.dart';
+import '../../../theme/app_gradients.dart';
+import '../../../theme/app_theme_context.dart';
 
 class MediaKitVideoPlayer extends StatefulWidget {
   const MediaKitVideoPlayer({
     super.key,
     required this.source,
     required this.onFailure,
+    this.httpHeaders = const <String, String>{},
     this.title = '',
     this.initialPosition = Duration.zero,
     this.isFullscreen = false,
@@ -29,6 +32,7 @@ class MediaKitVideoPlayer extends StatefulWidget {
 
   final String source;
   final VoidCallback onFailure;
+  final Map<String, String> httpHeaders;
   final String title;
   final Duration initialPosition;
   final bool isFullscreen;
@@ -83,7 +87,20 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
   String? _transientNotice;
   Timer? _hideControlsTimer;
   Timer? _noticeTimer;
+  TapDownDetails? _lastDoubleTapDown;
   int _openGeneration = 0;
+
+  static bool _isFatalMediaKitError(String message) {
+    final lower = message.toLowerCase();
+    return lower.contains('failed to open') ||
+        lower.contains('failed to recognize') ||
+        lower.contains('error loading') ||
+        lower.contains('http error') ||
+        lower.contains('403') ||
+        lower.contains('404') ||
+        lower.contains('502') ||
+        lower.contains('503');
+  }
 
   @override
   void initState() {
@@ -153,11 +170,13 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
         player.stream.error.listen((message) {
           if (!mounted || message.trim().isEmpty) return;
           Log.e('media_kit error', error: message);
-          _triggerFailure();
+          if (!_hasFrame || !_playing || _isFatalMediaKitError(message)) {
+            _triggerFailure();
+          }
         }),
       ]);
 
-      unawaited(_openCurrentSource());
+      unawaited(_openCurrentSource(notify: false));
     } catch (error, stackTrace) {
       Log.e(
         'media_kit initialization failed',
@@ -168,26 +187,38 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
     }
   }
 
-  Future<void> _openCurrentSource() async {
+  Future<void> _openCurrentSource({bool notify = true}) async {
     final player = _player;
     if (player == null) return;
     final generation = ++_openGeneration;
     _reportedError = false;
     _completedTriggered = false;
     _initialSeekApplied = false;
-    setState(() {
+    if (notify) {
+      setState(() {
+        _buffering = true;
+        _hasFrame = false;
+        _position = Duration.zero;
+        _duration = Duration.zero;
+        _buffer = Duration.zero;
+        _scrubValueMs = null;
+      });
+    } else {
       _buffering = true;
       _hasFrame = false;
       _position = Duration.zero;
       _duration = Duration.zero;
       _buffer = Duration.zero;
       _scrubValueMs = null;
-    });
+    }
     try {
       await player.open(
         Media(
           widget.source,
-          httpHeaders: const <String, String>{'user-agent': 'Mozilla/5.0'},
+          httpHeaders: <String, String>{
+            'user-agent': 'Mozilla/5.0',
+            ...widget.httpHeaders,
+          },
         ),
         play: true,
       );
@@ -411,28 +442,42 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
     }
   }
 
+  void _onHorizontalDragCancel() {
+    if (_dragStartPosition == null && _scrubValueMs == null) return;
+    _dragStartPosition = null;
+    _dragDeltaPx = 0;
+    setState(() {
+      _scrubValueMs = null;
+      _transientNotice = null;
+    });
+    _scheduleAutoHide();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    final canvas = semantic.readerCanvas;
+    final foreground = semantic.readerControlForeground;
     final videoController = _videoController;
     if (videoController == null) {
-      return const ColoredBox(
-        color: Colors.black,
-        child: Center(child: CircularProgressIndicator()),
+      return ColoredBox(
+        color: canvas,
+        child: const Center(child: CircularProgressIndicator()),
       );
     }
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        TapDownDetails? lastTapDown;
         return ColoredBox(
-          color: Colors.black,
+          color: canvas,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _toggleControls,
-            onDoubleTapDown: (details) => lastTapDown = details,
+            onDoubleTapDown: (details) => _lastDoubleTapDown = details,
             onDoubleTap: () {
-              final details = lastTapDown;
+              final details = _lastDoubleTapDown;
+              _lastDoubleTapDown = null;
               if (details != null) {
                 _handleDoubleTap(details, width);
               } else {
@@ -446,6 +491,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
             onHorizontalDragUpdate: (details) =>
                 _onHorizontalDragUpdate(details, width),
             onHorizontalDragEnd: _onHorizontalDragEnd,
+            onHorizontalDragCancel: _onHorizontalDragCancel,
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
@@ -453,20 +499,20 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                   child: Video(
                     controller: videoController,
                     fit: _boxFit,
-                    fill: Colors.black,
+                    fill: canvas,
                     controls: NoVideoControls,
                     wakelock: true,
                   ),
                 ),
                 if (_buffering || !_hasFrame)
-                  const IgnorePointer(
+                  IgnorePointer(
                     child: Center(
                       child: SizedBox(
                         width: 38,
                         height: 38,
                         child: CircularProgressIndicator(
                           strokeWidth: 3,
-                          color: Colors.white,
+                          color: foreground,
                         ),
                       ),
                     ),
@@ -480,13 +526,13 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                           vertical: 9,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.72),
+                          color: semantic.readerScrimStrong,
                           borderRadius: BorderRadius.circular(24),
                         ),
                         child: Text(
                           _transientNotice!,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -504,6 +550,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
   }
 
   Widget _buildHudOverlay(BuildContext context) {
+    final semantic = context.semanticColors;
+    final foreground = semantic.readerControlForeground;
     if (_locked) {
       return SafeArea(
         child: Align(
@@ -511,11 +559,11 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
           child: Padding(
             padding: const EdgeInsets.only(left: 16),
             child: Material(
-              color: Colors.black.withValues(alpha: 0.6),
+              color: semantic.imageScrimSoft,
               shape: const CircleBorder(),
               child: IconButton(
                 tooltip: '解锁屏幕',
-                color: Colors.white,
+                color: foreground,
                 onPressed: () {
                   setState(() => _locked = false);
                   _scheduleAutoHide();
@@ -551,12 +599,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
               12,
               18,
             ),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: <Color>[Color(0xB8000000), Colors.transparent],
-              ),
+            decoration: BoxDecoration(
+              gradient: AppGradients.readerScrimTop(semantic),
             ),
             child: SafeArea(
               bottom: false,
@@ -564,7 +608,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                 children: <Widget>[
                   if (widget.isFullscreen && widget.onToggleFullscreen != null)
                     IconButton(
-                      color: Colors.white,
+                      color: foreground,
                       tooltip: '退出全屏',
                       onPressed: widget.onToggleFullscreen,
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
@@ -575,8 +619,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                         widget.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -587,22 +631,22 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                   if (widget.isFullscreen && widget.onOpenLines != null)
                     TextButton(
                       onPressed: widget.onOpenLines,
-                      child: const Text(
+                      child: Text(
                         '线路',
-                        style: TextStyle(color: Colors.white, fontSize: 13),
+                        style: TextStyle(color: foreground, fontSize: 13),
                       ),
                     ),
                   if (widget.isFullscreen && widget.onOpenEpisodes != null)
                     TextButton(
                       onPressed: widget.onOpenEpisodes,
-                      child: const Text(
+                      child: Text(
                         '选集',
-                        style: TextStyle(color: Colors.white, fontSize: 13),
+                        style: TextStyle(color: foreground, fontSize: 13),
                       ),
                     ),
                   if (widget.isFullscreen)
                     IconButton(
-                      color: Colors.white,
+                      color: foreground,
                       tooltip: '锁定屏幕',
                       onPressed: () => setState(() => _locked = true),
                       icon: const Icon(Icons.lock_open_rounded, size: 20),
@@ -624,12 +668,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
               10,
               widget.isFullscreen ? 12 : 6,
             ),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: <Color>[Color(0xCC000000), Colors.transparent],
-              ),
+            decoration: BoxDecoration(
+              gradient: AppGradients.readerScrimBottom(semantic),
             ),
             child: SafeArea(
               top: false,
@@ -646,9 +686,9 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                           child: LinearProgressIndicator(
                             value: bufferRatio,
                             minHeight: 3,
-                            backgroundColor: Colors.white.withValues(alpha: 0.22),
+                            backgroundColor: foreground.withValues(alpha: 0.22),
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white.withValues(alpha: 0.5),
+                              foreground.withValues(alpha: 0.5),
                             ),
                           ),
                         ),
@@ -663,8 +703,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                             overlayRadius: 12,
                           ),
                           activeTrackColor: accent,
-                          inactiveTrackColor: Colors.transparent,
-                          thumbColor: Colors.white,
+                          inactiveTrackColor: semantic.imageScrimClear,
+                          thumbColor: foreground,
                         ),
                         child: Slider(
                           value: currentMs,
@@ -694,7 +734,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                     children: <Widget>[
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        color: Colors.white,
+                        color: foreground,
                         tooltip: _playing ? '暂停' : '播放',
                         onPressed: _togglePlayPause,
                         icon: Icon(
@@ -706,17 +746,17 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                       if (widget.onNextEpisode != null)
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          color: Colors.white,
+                          color: foreground,
                           tooltip: '下一集',
                           onPressed: widget.onNextEpisode,
                           icon: const Icon(Icons.skip_next_rounded),
                         ),
                       Text(
                         '${_formatDuration(_scrubValueMs != null ? Duration(milliseconds: _scrubValueMs!.round()) : _position)} / ${_formatDuration(_duration)}',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: foreground,
                           fontSize: 12,
-                          fontFeatures: <FontFeature>[
+                          fontFeatures: const <FontFeature>[
                             FontFeature.tabularFigures(),
                           ],
                         ),
@@ -747,8 +787,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                           ),
                           child: Text(
                             _playbackRate == 1.0 ? '倍速' : '${_playbackRate}x',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: foreground,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -768,8 +808,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                           onPressed: widget.onOpenQuality,
                           child: Text(
                             widget.qualityLabel ?? '清晰度',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: foreground,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -777,7 +817,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                         ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        color: Colors.white,
+                        color: foreground,
                         tooltip: '画面比例',
                         onPressed: _cycleBoxFit,
                         icon: const Icon(Icons.aspect_ratio_rounded, size: 19),
@@ -785,7 +825,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
                       if (widget.onToggleFullscreen != null)
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          color: Colors.white,
+                          color: foreground,
                           tooltip: widget.isFullscreen ? '退出全屏' : '全屏',
                           onPressed: widget.onToggleFullscreen,
                           icon: Icon(

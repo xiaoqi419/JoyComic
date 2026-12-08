@@ -1519,4 +1519,59 @@ void main() {
     expect(updated!.lineIndex, 1);
     expect(updated.episodeIndex, 0);
   });
+
+  testWidgets('VideoPlayerPage rejects unsafe episode switch before rendering player', (
+    tester,
+  ) async {
+    final seenSources = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'safe-check',
+          sourceKey: 'picacg',
+          remoteUriChecker: (uri) async => !uri.host.contains('blocked'),
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'safe-check',
+              title: 'Safe Check',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'main',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://cdn.example/ok.m3u8',
+                      index: 0,
+                    ),
+                    VideoPlayEpisode(
+                      name: '第2集',
+                      url: 'https://blocked.example/evil.m3u8',
+                      index: 1,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          directPlayerBuilder: (_, source, __) {
+            seenSources.add(source);
+            return Text('player:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenSources, <String>['https://cdn.example/ok.m3u8']);
+
+    await tester.ensureVisible(find.byKey(const Key('video-ep-1')));
+    await tester.tap(find.byKey(const Key('video-ep-1')));
+    await tester.pumpAndSettle();
+
+    expect(seenSources, isNotEmpty);
+    expect(seenSources, everyElement('https://cdn.example/ok.m3u8'));
+    expect(find.text('播放地址安全校验未通过或域名解析失败'), findsOneWidget);
+  });
 }

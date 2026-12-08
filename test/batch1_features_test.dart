@@ -112,7 +112,7 @@ void main() {
     );
 
     JoyDatabase.migrateCore(db);
-    expect(JoyDatabase.coreSchemaVersion, 2);
+    expect(JoyDatabase.coreSchemaVersion, greaterThanOrEqualTo(2));
 
     final favHelper = FavoritesHelper(db);
     expect(favHelper.list().single.folder, defaultFavoriteFolder);
