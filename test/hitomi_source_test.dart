@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/comic_source/built_in/hitomi.dart';
 import 'package:joycomic/network/hitomi/hitomi_models.dart';
 import 'package:joycomic/network/hitomi/hitomi_network.dart';
 import 'package:joycomic/network/hitomi/hitomi_parsing.dart';
+import 'package:joycomic/network/hitomi/hitomi_search.dart';
 import 'package:joycomic/views/common/source_content_models.dart';
 
 class _MockHitomiAdapter implements HttpClientAdapter {
@@ -228,5 +231,72 @@ b: '1796630402/'
         'https://w1.gold-usergeneratedcontent.net/1796630402/2768/$_sampleHashA.webp',
       ],
     );
+  });
+
+  test('HitomiSearchEngine resolves B-tree index words and intersects multi-word queries', () async {
+    Uint8List encodeLeafNode(Map<String, ({int offset, int length})> entries) {
+      final out = BytesBuilder();
+      void writeInt32(int v) =>
+          out.add((ByteData(4)..setInt32(0, v, Endian.big)).buffer.asUint8List());
+      void writeUint64(int v) =>
+          out.add((ByteData(8)..setUint64(0, v, Endian.big)).buffer.asUint8List());
+      final sorted = entries.entries.toList()
+        ..sort((a, b) {
+          final ha = sha256.convert(utf8.encode(a.key)).bytes.sublist(0, 4);
+          final hb = sha256.convert(utf8.encode(b.key)).bytes.sublist(0, 4);
+          for (var i = 0; i < 4; i++) {
+            if (ha[i] != hb[i]) return ha[i].compareTo(hb[i]);
+          }
+          return 0;
+        });
+      writeInt32(sorted.length);
+      for (final e in sorted) {
+        final hash = sha256.convert(utf8.encode(e.key)).bytes.sublist(0, 4);
+        writeInt32(4);
+        out.add(hash);
+      }
+      writeInt32(sorted.length);
+      for (final e in sorted) {
+        writeUint64(e.value.offset);
+        writeInt32(e.value.length);
+      }
+      return out.toBytes();
+    }
+
+    Uint8List encodeIdList(List<int> ids) {
+      final out = BytesBuilder();
+      out.add((ByteData(4)..setInt32(0, ids.length, Endian.big)).buffer.asUint8List());
+      for (final id in ids) {
+        out.add((ByteData(4)..setInt32(0, id, Endian.big)).buffer.asUint8List());
+      }
+      return out.toBytes();
+    }
+
+    final blueData = encodeIdList(<int>[300, 200, 100]);
+    final archiveData = encodeIdList(<int>[400, 200, 150, 100]);
+    final rootNode = encodeLeafNode(<String, ({int offset, int length})>{
+      'blue': (offset: 0, length: blueData.length),
+      'archive': (offset: 100, length: archiveData.length),
+    });
+
+    final engine = HitomiSearchEngine(
+      fetchPlain: (_) async => '1796691286',
+      fetchRange: (url, start, end) async {
+        if (url.endsWith('.index')) return rootNode;
+        if (start == 0) return blueData;
+        if (start == 100) return archiveData;
+        return null;
+      },
+      fetchNozomi: (_) async => null,
+    );
+
+    final single = await engine.searchIds('blue', baseDomain: hitomiDefaultBaseDomain);
+    expect(single, <int>[300, 200, 100]);
+
+    final intersected = await engine.searchIds(
+      'blue archive',
+      baseDomain: hitomiDefaultBaseDomain,
+    );
+    expect(intersected, <int>[200, 100]);
   });
 }

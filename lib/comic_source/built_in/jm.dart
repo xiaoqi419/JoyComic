@@ -377,7 +377,13 @@ ComicSource buildJmSource({
       loadPage: (keyword, page, options) async {
         final res = await client.search(keyword, page, 'mr');
         if (res.error) return Res(null, errorMessage: res.errorMessage);
-        return Res<List<BaseComic>>(<BaseComic>[...res.data]);
+        int? maxPage;
+        if (res.data.isEmpty) {
+          maxPage = page;
+        } else if (res.subData is int && (res.subData as int) > 0) {
+          maxPage = ((res.subData as int) + 79) ~/ 80;
+        }
+        return Res<List<BaseComic>>(<BaseComic>[...res.data], subData: maxPage);
       },
       enableTagsSuggestions: true,
       loadHotTags: () => client.getHotTags(),

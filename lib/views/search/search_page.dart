@@ -26,6 +26,7 @@ import '../../comic_source/comic_source.dart';
 import '../../database/search_history_helper.dart';
 import '../../foundation/comic_link_resolver.dart';
 import '../../foundation/log.dart';
+import '../../foundation/source_session_notifier.dart';
 import '../../foundation/tag_translator.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
@@ -55,13 +56,33 @@ class SearchPage extends StatefulWidget {
   State<SearchPage> createState() => _SearchPageState();
 }
 
+class _SearchSourceFailure {
+  const _SearchSourceFailure({
+    required this.sourceKey,
+    required this.sourceName,
+    required this.message,
+    required this.needsLogin,
+  });
+
+  final String sourceKey;
+  final String sourceName;
+  final String message;
+  final bool needsLogin;
+}
+
 class _SearchPageState extends State<SearchPage> {
   late final TextEditingController _controller;
   final _focus = FocusNode();
   List<ComicGridItem> _results = const [];
+  List<_SearchSourceFailure> _failedSources = const [];
+  final Set<String> _exhaustedSources = <String>{};
   bool _loading = false;
+  bool _loadingMore = false;
   bool _searched = false;
   String? _error;
+  String? _loginSourceKey;
+  String _activeQuery = '';
+  int _searchGeneration = 0;
 
   /// 当前页码（分页用）。
   int _page = 1;
@@ -75,11 +96,12 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
-    final initialQuery = widget.initialQuery?.trim() ?? '';
-    _controller = TextEditingController(text: initialQuery);
+    _controller = TextEditingController(text: widget.initialQuery?.trim() ?? '');
     _controller.addListener(() {
       if (mounted) setState(() {});
     });
+    SourceSessionNotifier.instance.addListener(_onSourceSessionChanged);
+    final initialQuery = _controller.text.trim();
     if (initialQuery.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _doSearch(initialQuery);
@@ -87,8 +109,18 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  void _onSourceSessionChanged() {
+    if (!mounted || !_searched || _activeQuery.isEmpty) return;
+    final changed = SourceSessionNotifier.instance.lastChangedSourceKey;
+    if (changed == null) return;
+    if (_selectedSourceKey == 'all' || _selectedSourceKey == changed) {
+      unawaited(_doSearch(_activeQuery));
+    }
+  }
+
   @override
   void dispose() {
+    SourceSessionNotifier.instance.removeListener(_onSourceSessionChanged);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -116,20 +148,33 @@ class _SearchPageState extends State<SearchPage> {
     return ordered;
   }
 
+  /// 当前实际生效的搜索源 key（若默认源被关闭则自动回退到首个可搜源）。
+  String get _effectiveSourceKey {
+    if (_selectedSourceKey == 'all') return 'all';
+    final selected = ComicSource.find(_selectedSourceKey);
+    if (selected?.searchPageData?.loadPage != null) {
+      return _selectedSourceKey;
+    }
+    final first = ComicSource.sources
+        .where((s) => s.searchPageData?.loadPage != null)
+        .firstOrNull;
+    return first?.key ?? _selectedSourceKey;
+  }
+
   /// 选择要搜索的源。
   List<ComicSource> get _targetSources {
-    final filter = _selectedSourceKey;
+    final filter = _effectiveSourceKey;
     if (filter == 'all') {
       return ComicSource.sources
           .where((s) => s.searchPageData?.loadPage != null)
           .toList();
     }
     final s = ComicSource.find(filter);
-    return s != null ? [s] : [];
+    return s != null && s.searchPageData?.loadPage != null ? [s] : [];
   }
 
   bool get _allowsDirectJm {
-    final filter = _selectedSourceKey;
+    final filter = _effectiveSourceKey;
     return filter == 'jm' ||
         (filter == 'all' && ComicSource.find('jm') != null);
   }
@@ -151,11 +196,14 @@ class _SearchPageState extends State<SearchPage> {
     }
     final resolved = resolveComicLinkOrId(
       raw,
-      preferredSourceKey: _selectedSourceKey,
+      preferredSourceKey: _effectiveSourceKey,
     );
     if (resolved != null) {
       context.push(
-        '/detail/${resolved.sourceKey}/${Uri.encodeComponent(resolved.comicId)}',
+        detailComicRoute(
+          sourceKey: resolved.sourceKey,
+          comicId: resolved.comicId,
+        ),
       );
       return;
     }
@@ -163,36 +211,130 @@ class _SearchPageState extends State<SearchPage> {
     await _doSearch(raw);
   }
 
+  bool _sourceHasMore(dynamic subData, int fetchedCount, int currentPage) {
+    if (fetchedCount <= 0) return false;
+    if (subData is int && subData > 0) {
+      return subData > currentPage;
+    }
+    return true;
+  }
+
+  Future<
+    ({
+      ComicSource source,
+      List<ComicGridItem> items,
+      _SearchSourceFailure? failure,
+      bool hasMore,
+    })
+  >
+  _querySingleSource(ComicSource source, String query, int page) async {
+    if (source.requiresLoginForBrowsing && !source.isLogin) {
+      return (
+        source: source,
+        items: const <ComicGridItem>[],
+        failure: _SearchSourceFailure(
+          sourceKey: source.key,
+          sourceName: source.name,
+          message: '${source.name}需要先登录才能搜索',
+          needsLogin: true,
+        ),
+        hasMore: false,
+      );
+    }
+    try {
+      final res = await source.searchPageData!.loadPage!(
+        query,
+        page,
+        const <String>[],
+      );
+      if (res.error) {
+        final msg = res.errorMessageWithoutNull;
+        final needsLogin = msg.contains('未登录') || msg.contains('登录已过期');
+        return (
+          source: source,
+          items: const <ComicGridItem>[],
+          failure: _SearchSourceFailure(
+            sourceKey: source.key,
+            sourceName: source.name,
+            message: msg,
+            needsLogin: needsLogin,
+          ),
+          hasMore: false,
+        );
+      }
+      final items = res.data
+          .map(
+            (b) => ComicGridItem(
+              id: b.id,
+              title: b.title,
+              coverUrl: b.cover,
+              subtitle: b.subTitle,
+              sourceKey: source.key,
+            ),
+          )
+          .toList(growable: false);
+      return (
+        source: source,
+        items: items,
+        failure: null,
+        hasMore: _sourceHasMore(res.subData, items.length, page),
+      );
+    } catch (error) {
+      return (
+        source: source,
+        items: const <ComicGridItem>[],
+        failure: _SearchSourceFailure(
+          sourceKey: source.key,
+          sourceName: source.name,
+          message: error.toString(),
+          needsLogin: false,
+        ),
+        hasMore: false,
+      );
+    }
+  }
+
   Future<void> _doSearch(String kw) async {
     final normalized = kw.trim();
     if (normalized.isEmpty) return;
-    final activeFilter = _selectedSourceKey;
+    _focus.unfocus();
+    final activeFilter = _effectiveSourceKey;
     final resolved = resolveComicLinkOrId(
       normalized,
       preferredSourceKey: activeFilter,
     );
     if (resolved != null && _canOpenDirectSource(resolved.sourceKey, activeFilter)) {
       context.push(
-        '/detail/${resolved.sourceKey}/${Uri.encodeComponent(resolved.comicId)}',
+        detailComicRoute(
+          sourceKey: resolved.sourceKey,
+          comicId: resolved.comicId,
+        ),
       );
       return;
     }
     final directId = directJmComicId(normalized);
     if (directId != null && _allowsDirectJm) {
-      context.push('/detail/jm/$directId');
+      context.push(detailComicRoute(sourceKey: 'jm', comicId: directId));
       return;
     }
+
+    final generation = ++_searchGeneration;
     setState(() {
       _loading = true;
+      _loadingMore = false;
       _searched = true;
       _error = null;
+      _loginSourceKey = null;
+      _failedSources = const [];
+      _exhaustedSources.clear();
       _results = const [];
       _page = 1;
-      _hasMore = true;
+      _hasMore = false;
+      _activeQuery = normalized;
     });
     final sources = _targetSources;
     if (sources.isEmpty) {
-      if (!mounted) return;
+      if (!mounted || generation != _searchGeneration) return;
       setState(() {
         _loading = false;
         _error = '没有可用的搜索源';
@@ -200,75 +342,138 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
 
-    // 保存搜索历史
     _saveHistory(normalized);
 
-    try {
-      final futures = sources.map((s) async {
-        final res = await s.searchPageData!.loadPage!(normalized, 1, const []);
-        if (res.error) return <ComicGridItem>[];
-        final items = res.data.map(
-          (b) => ComicGridItem(
-            id: b.id,
-            title: b.title,
-            coverUrl: b.cover,
-            subtitle: b.subTitle,
-            sourceKey: s.key,
-          ),
-        );
-        return items.toList();
-      });
+    final completed =
+        <
+          String,
+          ({
+            ComicSource source,
+            List<ComicGridItem> items,
+            _SearchSourceFailure? failure,
+            bool hasMore,
+          })
+        >{};
 
-      final results = await Future.wait(futures);
-      if (!mounted) return;
-      final merged = results.expand((e) => e).toList();
-      Log.i('Search', 'keyword="$normalized" → ${merged.length} results');
-      setState(() {
-        _loading = false;
-        _results = merged;
-        _hasMore = merged.length >= 20;
-        if (merged.isEmpty) _hasMore = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = '搜索失败：$error';
-      });
-    }
+    await Future.wait([
+      for (final s in sources)
+        _querySingleSourceWithTimeout(s, normalized, 1).then((outcome) {
+              if (!mounted || generation != _searchGeneration) return;
+              completed[s.key] = outcome;
+              if (!outcome.hasMore) {
+                _exhaustedSources.add(outcome.source.key);
+              }
+              final merged = <ComicGridItem>[];
+              final failures = <_SearchSourceFailure>[];
+              for (final ordered in sources) {
+                final item = completed[ordered.key];
+                if (item == null) continue;
+                merged.addAll(item.items);
+                if (item.failure != null) failures.add(item.failure!);
+              }
+              final allDone = completed.length == sources.length;
+              String? errorMsg;
+              String? loginKey;
+              if (allDone && merged.isEmpty && failures.isNotEmpty) {
+                if (failures.length == 1) {
+                  errorMsg = failures.first.message;
+                  if (failures.first.needsLogin) {
+                    loginKey = failures.first.sourceKey;
+                  }
+                } else {
+                  errorMsg = failures
+                      .map((f) => '${f.sourceName}：${f.message}')
+                      .join('\n');
+                }
+              }
+              // Keep initial skeleton up while waiting only if nothing has landed yet.
+              final stillInitialLoading = !allDone && merged.isEmpty;
+              setState(() {
+                _loading = stillInitialLoading;
+                _results = merged;
+                _failedSources = failures;
+                _error = errorMsg;
+                _loginSourceKey = loginKey;
+                _hasMore = sources.any(
+                  (src) => !_exhaustedSources.contains(src.key),
+                );
+              });
+            }),
+    ]);
+
+    if (!mounted || generation != _searchGeneration) return;
+    Log.i(
+      'Search',
+      'source=$activeFilter keyword="$normalized" → ${_results.length} results, failures=${_failedSources.length}',
+    );
+  }
+
+  Future<
+    ({
+      ComicSource source,
+      List<ComicGridItem> items,
+      _SearchSourceFailure? failure,
+      bool hasMore,
+    })
+  >
+  _querySingleSourceWithTimeout(ComicSource source, String query, int page) {
+    return _querySingleSource(source, query, page).timeout(
+      const Duration(seconds: 25),
+      onTimeout: () => (
+        source: source,
+        items: const <ComicGridItem>[],
+        failure: _SearchSourceFailure(
+          sourceKey: source.key,
+          sourceName: source.name,
+          message: '${source.name}搜索超时',
+          needsLogin: false,
+        ),
+        hasMore: false,
+      ),
+    );
   }
 
   /// 加载更多（分页）。
   Future<void> _loadMore() async {
-    if (_loading || !_hasMore) return;
-    setState(() => _loading = true);
+    if (_loading || _loadingMore || !_hasMore || _activeQuery.isEmpty) return;
+    final sources = _targetSources
+        .where((s) => !_exhaustedSources.contains(s.key))
+        .toList(growable: false);
+    if (sources.isEmpty) {
+      setState(() => _hasMore = false);
+      return;
+    }
+
+    final generation = _searchGeneration;
     final nextPage = _page + 1;
-    final sources = _targetSources;
-    final futures = sources.map((s) async {
-      final res = await s.searchPageData!.loadPage!(
-        _controller.text,
-        nextPage,
-        const [],
-      );
-      if (res.error) return <ComicGridItem>[];
-      return res.data.map(
-        (b) => ComicGridItem(
-          id: b.id,
-          title: b.title,
-          coverUrl: b.cover,
-          subtitle: b.subTitle,
-          sourceKey: s.key,
-        ),
-      );
-    });
-    final results = await Future.wait(futures);
-    if (!mounted) return;
-    final more = results.expand((e) => e).toList();
+    setState(() => _loadingMore = true);
+
+    final outcomes = await Future.wait([
+      for (final s in sources)
+        _querySingleSourceWithTimeout(s, _activeQuery, nextPage),
+    ]);
+    if (!mounted || generation != _searchGeneration) return;
+
+    final more = <ComicGridItem>[];
+    final seenIds = <String>{
+      for (final existing in _results) '${existing.sourceKey}|${existing.id}',
+    };
+    for (final outcome in outcomes) {
+      for (final item in outcome.items) {
+        if (seenIds.add('${item.sourceKey}|${item.id}')) {
+          more.add(item);
+        }
+      }
+      if (!outcome.hasMore) {
+        _exhaustedSources.add(outcome.source.key);
+      }
+    }
+
     setState(() {
-      _loading = false;
+      _loadingMore = false;
       _page = nextPage;
       _results = [..._results, ...more];
-      _hasMore = more.length >= 20;
+      _hasMore = _targetSources.any((s) => !_exhaustedSources.contains(s.key));
     });
   }
 
@@ -313,9 +518,17 @@ class _SearchPageState extends State<SearchPage> {
                       focus: _focus,
                       onSubmitted: _doSearch,
                       onClear: () {
+                        _searchGeneration++;
                         _controller.clear();
                         setState(() {
                           _searched = false;
+                          _loading = false;
+                          _loadingMore = false;
+                          _error = null;
+                          _loginSourceKey = null;
+                          _failedSources = const [];
+                          _exhaustedSources.clear();
+                          _activeQuery = '';
                           _results = const [];
                         });
                       },
@@ -356,7 +569,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
             _SourceFilterBar(
               options: _sourceOptions,
-              current: _selectedSourceKey,
+              current: _effectiveSourceKey,
               onChanged: _onSourceSelected,
             ),
             Expanded(child: _buildBodyContent()),
@@ -369,9 +582,17 @@ class _SearchPageState extends State<SearchPage> {
   void _onSourceSelected(String nextSourceKey) {
     if (_selectedSourceKey == nextSourceKey) return;
     setState(() => _selectedSourceKey = nextSourceKey);
-    if (_searched && _controller.text.trim().isNotEmpty) {
-      unawaited(_doSearch(_controller.text));
+    final pendingQuery = _controller.text.trim();
+    if (_searched && pendingQuery.isNotEmpty) {
+      unawaited(_doSearch(pendingQuery));
     }
+  }
+
+  Map<String, dynamic>? _coverHeaders(ComicGridItem item) {
+    final url = item.coverUrl?.trim() ?? '';
+    final key = item.sourceKey?.trim() ?? '';
+    if (url.isEmpty || key.isEmpty) return null;
+    return ComicSource.find(key)?.getThumbnailLoadingConfig?.call(url);
   }
 
   Widget _buildBodyContent() {
@@ -386,31 +607,93 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (_searched) {
       if (_error != null) {
-        return EmptyState(icon: Icons.error_outline_rounded, title: _error!);
+        final loginKey = _loginSourceKey;
+        return EmptyState(
+          icon: loginKey != null
+              ? Icons.lock_outline_rounded
+              : Icons.error_outline_rounded,
+          title: loginKey != null ? '需要登录后搜索' : '搜索出错了',
+          subtitle: _error,
+          actionLabel: loginKey != null ? '去登录' : '重试',
+          onAction: () async {
+            if (loginKey != null) {
+              final ok = await context.push<bool>(
+                '/login?source=${Uri.encodeComponent(loginKey)}',
+              );
+              if (ok == true && mounted && _activeQuery.isNotEmpty) {
+                unawaited(_doSearch(_activeQuery));
+              }
+              return;
+            }
+            if (_activeQuery.isNotEmpty) {
+              unawaited(_doSearch(_activeQuery));
+            }
+          },
+        );
       }
       if (_results.isEmpty) {
-        return const EmptyState(
+        return EmptyState(
           icon: Icons.search_off_rounded,
           title: '未找到相关漫画',
           subtitle: '切换上方漫画源或换个关键词试试',
+          actionLabel: '重试',
+          onAction: () {
+            if (_activeQuery.isNotEmpty) {
+              unawaited(_doSearch(_activeQuery));
+            }
+          },
         );
       }
-      final visibleResults = _selectedSourceKey == 'all'
+      final activeKey = _effectiveSourceKey;
+      final visibleResults = activeKey == 'all'
           ? _results
-          : _results
-                .where((i) => i.sourceKey == _selectedSourceKey)
-                .toList();
-      return ComicGrid(
-        items: visibleResults,
-        onLoadMore: _hasMore ? _loadMore : null,
-        hasMore: _hasMore,
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.md,
-          bottomContentInset(context),
-        ),
-        onItemTap: (i) => _onItemTap(i),
+          : _results.where((i) => i.sourceKey == activeKey).toList();
+      return Column(
+        children: [
+          if (_failedSources.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
+                0,
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: context.semanticColors.surfaceMuted,
+                borderRadius: AppRadius.brSm,
+                border: Border.all(color: context.hairlineBorderColor),
+              ),
+              child: Text(
+                '部分源暂未返回：${_failedSources.map((f) => f.needsLogin ? '${f.sourceName}(需登录)' : f.sourceName).join('、')}',
+                style: AppTypography.meta(context).copyWith(
+                  color: context.secondaryTextColor,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          Expanded(
+            child: ComicGrid(
+              items: visibleResults,
+              loading: _loadingMore,
+              onLoadMore: _hasMore ? _loadMore : null,
+              hasMore: _hasMore,
+              coverHeadersBuilder: _coverHeaders,
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                bottomContentInset(context),
+              ),
+              onItemTap: (i) => _onItemTap(i),
+            ),
+          ),
+        ],
       );
     }
     final query = _controller.text.trim();

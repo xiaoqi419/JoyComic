@@ -9,6 +9,7 @@ import '../doh_resolver.dart';
 import '../res.dart';
 import 'hitomi_models.dart';
 import 'hitomi_parsing.dart';
+import 'hitomi_search.dart';
 
 const String hitomiDefaultBaseDomain = 'gold-usergeneratedcontent.net';
 
@@ -47,6 +48,7 @@ class HitomiNetwork {
   String _baseDomain;
   HitomiGgResolver? _cachedGg;
   DateTime? _ggFetchedAt;
+  HitomiSearchEngine? _searchEngine;
 
   String get baseDomain => _baseDomain;
 
@@ -224,10 +226,85 @@ class HitomiNetwork {
     }
   }
 
+  HitomiSearchEngine get _search => _searchEngine ??= HitomiSearchEngine(
+    fetchPlain: (url) async {
+      try {
+        final r = await _resilientGet<String>(
+          url,
+          Options(
+            responseType: ResponseType.plain,
+            headers: const <String, String>{
+              'User-Agent': _hitomiUserAgent,
+              'Referer': 'https://hitomi.la/search.html',
+            },
+          ),
+        );
+        return r.data;
+      } catch (_) {
+        return null;
+      }
+    },
+    fetchRange: (url, start, end) async {
+      try {
+        final r = await _resilientGet<List<int>>(
+          url,
+          Options(
+            responseType: ResponseType.bytes,
+            headers: <String, String>{
+              'User-Agent': _hitomiUserAgent,
+              'Referer': 'https://hitomi.la/search.html',
+              'Origin': 'https://hitomi.la',
+              'Range': 'bytes=$start-$end',
+            },
+          ),
+        );
+        final data = r.data;
+        if (data == null || data.isEmpty) return null;
+        return data is Uint8List ? data : Uint8List.fromList(data);
+      } catch (_) {
+        return null;
+      }
+    },
+    fetchNozomi: (path) async {
+      for (final candidate in <String>[path, 'n/$path']) {
+        try {
+          final url =
+              'https://ltn.$_baseDomain/${candidate.startsWith('/') ? candidate.substring(1) : candidate}';
+          final response = await _resilientGet<List<int>>(
+            url,
+            Options(
+              responseType: ResponseType.bytes,
+              headers: const <String, String>{
+                'User-Agent': _hitomiUserAgent,
+                'Referer': 'https://hitomi.la/',
+              },
+            ),
+          );
+          final bytes = Uint8List.fromList(response.data ?? const <int>[]);
+          final ids = parseNozomiIds(bytes);
+          if (ids.isNotEmpty) return ids;
+        } catch (_) {
+          // Try next nozomi path candidate.
+        }
+      }
+      return null;
+    },
+  );
+
   Future<Res<List<HitomiComicBrief>>> search(String keyword, int page) async {
     final trimmed = keyword.trim();
     if (trimmed.isEmpty) {
       return fetchNozomiPage('index-chinese.nozomi', page: page);
+    }
+    final lower = trimmed.toLowerCase();
+    if (trimmed == '中文' || trimmed == '汉化' || trimmed == '漢化' || lower == 'chinese') {
+      return fetchNozomiPage('index-chinese.nozomi', page: page);
+    }
+    if (trimmed == '日语' || trimmed == '日語' || trimmed == '日本語' || lower == 'japanese') {
+      return fetchNozomiPage('index-japanese.nozomi', page: page);
+    }
+    if (trimmed == '英语' || trimmed == '英語' || lower == 'english') {
+      return fetchNozomiPage('index-english.nozomi', page: page);
     }
     if (RegExp(r'^\d+$').hasMatch(trimmed) ||
         trimmed.contains('hitomi.la')) {
@@ -235,7 +312,38 @@ class HitomiNetwork {
       if (brief.error) return Res.fromErrorRes(brief);
       return Res(<HitomiComicBrief>[brief.data], subData: 1);
     }
-    final slug = trimmed.toLowerCase().replaceAll(' ', '_');
-    return fetchNozomiPage('tag/${Uri.encodeComponent(slug)}-all.nozomi', page: page);
+
+    try {
+      const pageSize = 20;
+      final safePage = page < 1 ? 1 : page;
+      final allIds = await _search.searchIds(trimmed, baseDomain: _baseDomain);
+      if (allIds.isEmpty) {
+        return const Res<List<HitomiComicBrief>>(<HitomiComicBrief>[], subData: 1);
+      }
+      final maxPage = ((allIds.length + pageSize - 1) ~/ pageSize).clamp(
+        1,
+        1 << 30,
+      );
+      if (safePage > maxPage) {
+        return Res<List<HitomiComicBrief>>(const <HitomiComicBrief>[], subData: maxPage);
+      }
+      final start = (safePage - 1) * pageSize;
+      final pageIds = allIds.skip(start).take(pageSize).toList(growable: false);
+      final results = <HitomiComicBrief>[];
+      for (var i = 0; i < pageIds.length; i += 10) {
+        final batch = pageIds.skip(i).take(10);
+        final loaded = await Future.wait([
+          for (final id in batch) getComicInfoBrief(id.toString()),
+        ]);
+        for (final item in loaded) {
+          if (!item.error) results.add(item.data);
+        }
+      }
+      return Res(results, subData: maxPage);
+    } on DioException catch (e) {
+      return Res.error(e.message ?? e.type.name);
+    } catch (e) {
+      return Res.error(e.toString());
+    }
   }
 }

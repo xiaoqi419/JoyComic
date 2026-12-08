@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:joycomic/network/res.dart';
 import 'package:joycomic/theme/app_theme.dart';
 import 'package:joycomic/views/category/category_page.dart';
 import 'package:joycomic/views/common/source_content_models.dart';
+import 'package:joycomic/views/common/widgets/comic_grid.dart';
 import 'package:joycomic/views/search/search_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -178,8 +180,95 @@ void main() {
       MaterialApp(theme: AppTheme.light(), home: const CategoryPage()),
     );
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final covers = await PageSnapshotCache.instance.getAllCategoryCovers('jm');
     expect(covers['doujin'], 'https://cdn.example.com/c42.jpg');
+  });
+
+  testWidgets('SearchPage surfaces login prompts on auth errors and keeps grid mounted cleanly', (
+    tester,
+  ) async {
+    final loadedPages = <int>[];
+    final page2Gate = Completer<Res<List<BaseComic>>>();
+    ComicSource.sources.addAll([
+      ComicSource.named(
+        key: 'picacg',
+        name: '哔咔',
+        filePath: 'test',
+        requiresLoginForBrowsing: true,
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async =>
+              const Res<List<BaseComic>>.error('未登录'),
+        ),
+      ),
+      ComicSource.named(
+        key: 'jm',
+        name: '禁漫',
+        filePath: 'test',
+        getThumbnailLoadingConfig: (key) => <String, dynamic>{
+          'url': key,
+          'headers': const <String, String>{'Referer': 'https://jm.example/'},
+        },
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async {
+            loadedPages.add(page);
+            if (page == 2) return page2Gate.future;
+            return Res<List<BaseComic>>(
+              List<BaseComic>.generate(
+                20,
+                (i) => _TestComic(
+                  'j-${page}_$i',
+                  'JM Result ${page}_$i',
+                  'https://cdn.example.com/$i.jpg',
+                ),
+              ),
+              subData: 2,
+            );
+          },
+        ),
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('search-source-picacg')));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'alice');
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('需要登录后搜索'), findsOneWidget);
+    expect(find.text('去登录'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('search-source-jm')));
+    await tester.pumpAndSettle();
+    expect(loadedPages, <int>[1]);
+    expect(find.text('JM Result 1_0'), findsOneWidget);
+
+    final grid = tester.widget<ComicGrid>(find.byType(ComicGrid));
+    expect(grid.coverHeadersBuilder, isNotNull);
+    expect(
+      grid.coverHeadersBuilder!(grid.items.first)?['headers'],
+      const <String, String>{'Referer': 'https://jm.example/'},
+    );
+
+    grid.onLoadMore!();
+    await tester.pump();
+    expect(find.text('JM Result 1_0'), findsOneWidget);
+    expect(tester.widget<ComicGrid>(find.byType(ComicGrid)).loading, isTrue);
+
+    page2Gate.complete(
+      const Res<List<BaseComic>>(
+        <BaseComic>[_TestComic('j-2_0', 'JM Result 2_0', '')],
+        subData: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(loadedPages, <int>[1, 2]);
+    expect(tester.widget<ComicGrid>(find.byType(ComicGrid)).hasMore, isFalse);
   });
 }
