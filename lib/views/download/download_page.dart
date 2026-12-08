@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../foundation/download_manager.dart';
 import '../../foundation/download_task.dart';
 import '../../foundation/pdf_exporter.dart';
+import '../../foundation/share_helper.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../common/widgets/comic_cover.dart';
@@ -150,13 +152,21 @@ class _ComicDownloadGroup extends StatelessWidget {
   }
 }
 
-class _TaskTile extends StatelessWidget {
+class _TaskTile extends StatefulWidget {
   const _TaskTile({required this.task});
 
   final DownloadTask task;
 
   @override
+  State<_TaskTile> createState() => _TaskTileState();
+}
+
+class _TaskTileState extends State<_TaskTile> {
+  bool _exportingPdf = false;
+
+  @override
   Widget build(BuildContext context) {
+    final task = widget.task;
     final completed = task.status == DownloadStatus.completed;
     return Slidable(
       key: ValueKey('download-task-${task.id ?? task.chapterId}'),
@@ -235,8 +245,14 @@ class _TaskTile extends StatelessWidget {
             IconButton(
               key: ValueKey('export-pdf-${task.id ?? task.chapterId}'),
               tooltip: '导出并分享 PDF',
-              onPressed: () => _exportPdf(context),
-              icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
+              onPressed: _exportingPdf ? null : () => _exportPdf(context),
+              icon: _exportingPdf
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.picture_as_pdf_outlined, size: 20),
             ),
             Icon(Icons.menu_book_rounded, color: context.successColor),
           ],
@@ -256,7 +272,7 @@ class _TaskTile extends StatelessWidget {
 
   void _openOffline(BuildContext context) {
     try {
-      context.push('/reader', extra: ComicState.fromDownload(task));
+      context.push('/reader', extra: ComicState.fromDownload(widget.task));
     } on StateError catch (error) {
       ScaffoldMessenger.of(
         context,
@@ -265,14 +281,12 @@ class _TaskTile extends StatelessWidget {
   }
 
   Future<void> _exportPdf(BuildContext context) async {
-    Rect? origin;
-    final box = context.findRenderObject();
-    if (box is RenderBox && box.hasSize) {
-      origin = box.localToGlobal(Offset.zero) & box.size;
-    }
+    if (_exportingPdf) return;
+    final origin = safeSharePositionOrigin(context);
+    setState(() => _exportingPdf = true);
     try {
-      final pdfFile = await exportDownloadTaskToPdf(task);
-      final fileName = pdfFile.uri.pathSegments.last;
+      final pdfFile = await exportDownloadTaskToPdf(widget.task);
+      final fileName = p.basename(pdfFile.path);
       await Share.shareXFiles(
         [XFile(pdfFile.path, mimeType: 'application/pdf', name: fileName)],
         subject: fileName,
@@ -284,10 +298,15 @@ class _TaskTile extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('导出 PDF 失败：$error')),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _exportingPdf = false);
+      }
     }
   }
 
   Future<void> _showDeleteChoices(BuildContext context) async {
+    final task = widget.task;
     final deleteFiles = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: context.surfaceColor,

@@ -136,4 +136,27 @@ void main() {
     expect(bytes.length, greaterThan(100));
     expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
   });
+
+  test('exportImagesToPdf inspects magic bytes rather than trusting .jpg filename extension', () async {
+    final tempDir = await Directory.systemTemp.createTemp('joycomic_pdf_magic_');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    // Save PNG-encoded bytes inside a file named `.jpg` to verify magic-byte handling.
+    final image = img.Image(width: 64, height: 64);
+    img.fill(image, color: img.ColorRgb8(120, 180, 220));
+    final mismatchedFile = File(p.join(tempDir.path, '0000.jpg'))
+      ..writeAsBytesSync(img.encodePng(image));
+    final outFile = File(p.join(tempDir.path, 'magic.pdf'));
+
+    final result = await exportImagesToPdf(
+      imageFiles: <File>[mismatchedFile],
+      outputFile: outFile,
+      title: 'Magic Bytes Test',
+    );
+    expect(await result.exists(), isTrue);
+    final bytes = await result.readAsBytes();
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+  });
 }

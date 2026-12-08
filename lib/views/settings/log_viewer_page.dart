@@ -7,9 +7,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../foundation/log.dart';
+import '../../foundation/share_helper.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
@@ -119,12 +121,9 @@ class _LogViewerPageState extends State<LogViewerPage> {
         return;
       }
 
-      final box = context.findRenderObject();
-      final origin = box is RenderBox && box.hasSize
-          ? box.localToGlobal(Offset.zero) & box.size
-          : null;
-      final name = file.uri.pathSegments.isNotEmpty
-          ? file.uri.pathSegments.last
+      final origin = safeSharePositionOrigin(context);
+      final name = p.basename(file.path).isNotEmpty
+          ? p.basename(file.path)
           : 'joycomic_logs.txt';
 
       await Share.shareXFiles(

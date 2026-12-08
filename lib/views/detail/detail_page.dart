@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
+import '../../foundation/share_helper.dart';
 import '../../theme/app_gradients.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
@@ -63,12 +64,7 @@ Future<void> handleDetailMoreAction(
   if (action == DetailMoreAction.share) await onShare();
 }
 
-Rect? detailShareOrigin(BuildContext context) {
-  final box = context.findRenderObject();
-  if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return null;
-  final origin = box.localToGlobal(Offset.zero) & box.size;
-  return origin.isEmpty ? null : origin;
-}
+Rect? detailShareOrigin(BuildContext context) => safeSharePositionOrigin(context);
 
 class _DetailScaffold extends StatefulWidget {
   const _DetailScaffold();
@@ -120,25 +116,32 @@ class _DetailScaffoldState extends State<_DetailScaffold> {
 
   Future<void> _share(DetailViewModel vm, {Rect? sharePositionOrigin}) async {
     final info = vm.data!.info;
-    final idLabel = vm.sourceKey == 'jm' ? 'JM${info.comicId}' : info.comicId;
-    final author = vm.author.isEmpty ? '未知作者' : vm.author;
+    final source = ComicSource.find(vm.sourceKey);
+    final shareText = buildComicShareText(
+      sourceKey: vm.sourceKey,
+      sourceName: source?.name ?? vm.sourceKey,
+      comicId: info.comicId,
+      title: info.title,
+      author: vm.author,
+    );
+    final origin = sharePositionOrigin ?? safeSharePositionOrigin(context);
     try {
       await Share.share(
-        '${info.title}\n作者：$author\n来源：${vm.sourceKey}\nID：$idLabel',
+        shareText,
         subject: info.title,
-        sharePositionOrigin: sharePositionOrigin,
+        sharePositionOrigin: origin,
       );
     } on PlatformException catch (error, stackTrace) {
       Log.e(
         'Detail system share failed',
-        error: 'PlatformException code=${error.code}',
+        error: 'PlatformException code=${error.code}, msg=${error.message}',
         stackTrace: stackTrace,
       );
       _showShareError();
     } catch (error, stackTrace) {
       Log.e(
         'Detail system share failed',
-        error: error.runtimeType,
+        error: error.toString(),
         stackTrace: stackTrace,
       );
       _showShareError();
@@ -220,7 +223,12 @@ class _DetailScaffoldState extends State<_DetailScaffold> {
             ),
           ),
         ),
-        waitForDismissal: () => transitionController.reverse(),
+        waitForDismissal: () async {
+          if (transitionController.value > 0) {
+            await transitionController.reverse();
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        },
         onShare: () => _share(vm, sharePositionOrigin: shareOrigin),
       );
     } finally {

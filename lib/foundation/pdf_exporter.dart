@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -19,6 +20,23 @@ const Set<String> _imageExtensions = <String>{
   '.webp',
   '.gif',
 };
+
+bool _isJpegBytes(Uint8List bytes) =>
+    bytes.length >= 3 &&
+    bytes[0] == 0xFF &&
+    bytes[1] == 0xD8 &&
+    bytes[2] == 0xFF;
+
+bool _isPngBytes(Uint8List bytes) =>
+    bytes.length >= 8 &&
+    bytes[0] == 0x89 &&
+    bytes[1] == 0x50 &&
+    bytes[2] == 0x4E &&
+    bytes[3] == 0x47 &&
+    bytes[4] == 0x0D &&
+    bytes[5] == 0x0A &&
+    bytes[6] == 0x1A &&
+    bytes[7] == 0x0A;
 
 /// Exports an ordered list of local image files into a single PDF at [outputFile].
 Future<File> exportImagesToPdf({
@@ -41,12 +59,11 @@ Future<File> exportImagesToPdf({
     final decoded = img.decodeImage(rawBytes);
     if (decoded == null || decoded.width <= 0 || decoded.height <= 0) continue;
 
-    final ext = p.extension(file.path).toLowerCase();
     final Uint8List pdfImageBytes;
-    if (ext == '.jpg' || ext == '.jpeg' || ext == '.png') {
+    if (_isJpegBytes(rawBytes) || _isPngBytes(rawBytes)) {
       pdfImageBytes = rawBytes;
     } else {
-      // PDF MemoryImage requires JPEG/PNG; transcode WebP/GIF lossy/frame-0 safely.
+      // PDF MemoryImage requires JPEG/PNG magic bytes; transcode WebP/GIF safely.
       pdfImageBytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 90));
     }
 
@@ -130,10 +147,16 @@ Future<File> exportDownloadTaskToPdf(
   final chapterName = _sanitizeFileName(
     task.chapterTitle.isEmpty ? task.chapterId : task.chapterTitle,
   );
-  final outFile = File(p.join(targetDir.path, '${comicName}_$chapterName.pdf'));
-  return exportImagesToPdf(
-    imageFiles: files,
-    outputFile: outFile,
-    title: '$comicName - $chapterName',
-  );
+  final outPath = p.join(targetDir.path, '${comicName}_$chapterName.pdf');
+  final imagePaths = [for (final f in files) f.path];
+  final pdfTitle = '$comicName - $chapterName';
+  final exportedPath = await Isolate.run(() async {
+    final result = await exportImagesToPdf(
+      imageFiles: [for (final path in imagePaths) File(path)],
+      outputFile: File(outPath),
+      title: pdfTitle,
+    );
+    return result.path;
+  });
+  return File(exportedPath);
 }

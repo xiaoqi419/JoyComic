@@ -2,9 +2,11 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import 'log.dart';
+import 'share_helper.dart';
 
 /// Export all persisted logs as a `.txt` file and open the system share sheet.
 ///
@@ -15,23 +17,18 @@ Future<bool> exportJoyComicLogsTxt({
   String? note,
   Rect? sharePositionOrigin,
 }) async {
+  final origin = sharePositionOrigin ?? safeSharePositionOrigin(context);
   final file = await Log.writeExportTxtFile(note: note);
   if (file == null) return false;
 
-  Rect? origin = sharePositionOrigin;
-  if (origin == null && context != null && context.mounted) {
-    final box = context.findRenderObject();
-    if (box is RenderBox && box.hasSize) {
-      origin = box.localToGlobal(Offset.zero) & box.size;
-    }
-  }
+  final fileName = p.basename(file.path);
 
   await Share.shareXFiles(
-    [XFile(file.path, mimeType: 'text/plain', name: file.uri.pathSegments.last)],
+    [XFile(file.path, mimeType: 'text/plain', name: fileName)],
     subject: 'Joy Comic 诊断日志',
     text: 'Joy Comic 诊断日志（TXT）',
     sharePositionOrigin: origin,
-    fileNameOverrides: [file.uri.pathSegments.last],
+    fileNameOverrides: [fileName],
   );
   return true;
 }
