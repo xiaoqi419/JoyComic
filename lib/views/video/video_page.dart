@@ -1,4 +1,4 @@
-/// JM video browsing page — editorial pill pools & 16:9 widescreen cards.
+/// Dual-source video browsing page (JM + PicACG MacCMS) with categories & search.
 library;
 
 import 'package:flutter/material.dart';
@@ -7,7 +7,10 @@ import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../network/jm/jm_headers.dart';
 import '../../network/jm/jm_network.dart';
+import '../../network/jm/jm_video_adapter.dart';
+import '../../network/maccms/maccms_video_network.dart';
 import '../../network/res.dart';
+import '../../network/video/video_source_models.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
@@ -22,17 +25,40 @@ typedef JmVideoLoader =
       String subCategory,
     });
 
+typedef MacCmsVideoLoader =
+    Future<
+      Res<
+        ({
+          List<UnifiedVideoItem> items,
+          int total,
+          List<VideoCategory> categories,
+        })
+      >
+    >
+    Function({
+      int page,
+      String typeId,
+      String searchQuery,
+    });
+
 class VideoPage extends StatefulWidget {
-  const VideoPage({super.key, this.loader});
+  const VideoPage({
+    super.key,
+    this.loader,
+    this.macCmsLoader,
+    this.initialSource = VideoSourceType.jm,
+  });
 
   final JmVideoLoader? loader;
+  final MacCmsVideoLoader? macCmsLoader;
+  final VideoSourceType initialSource;
 
   @override
   State<VideoPage> createState() => _VideoPageState();
 }
 
 class _VideoPageState extends State<VideoPage> {
-  static const _tabs = <({String label, String type, String query})>[
+  static const _jmTabs = <({String label, String type, String query})>[
     (label: '全部', type: '', query: ''),
     (label: '小电影', type: 'movie', query: ''),
     (label: 'Cosplay', type: 'cos', query: ''),
@@ -41,10 +67,16 @@ class _VideoPageState extends State<VideoPage> {
     (label: '精选', type: 'movie_exclude', query: ''),
   ];
 
-  int _tabIndex = 0;
-  final _search = TextEditingController();
+  late VideoSourceType _source = widget.initialSource;
+  int _jmTabIndex = 0;
   String _dirtSubCategory = jmDirtSubCategories.first.key;
-  List<JmVideoItem> _items = const <JmVideoItem>[];
+
+  List<VideoCategory> _macCmsCategories = const <VideoCategory>[];
+  String _macCmsSelectedTypeId = '';
+  String _macCmsSelectedParentId = '';
+
+  final _search = TextEditingController();
+  List<UnifiedVideoItem> _items = const <UnifiedVideoItem>[];
   int _page = 1;
   int _total = 0;
   int _generation = 0;
@@ -52,56 +84,110 @@ class _VideoPageState extends State<VideoPage> {
   bool _loadingMore = false;
   String? _error;
 
-  JmVideoLoader get _loader => widget.loader ?? JmNetwork().getVideos;
+  JmVideoLoader get _jmLoader => widget.loader ?? JmNetwork().getVideos;
+  MacCmsVideoLoader get _macCmsLoader =>
+      widget.macCmsLoader ?? MacCmsVideoNetwork().getVideos;
 
   @override
   void initState() {
     super.initState();
+    if (_source == VideoSourceType.picacg && widget.macCmsLoader == null) {
+      _macCmsCategories = MacCmsVideoNetwork().cachedCategories;
+    }
     _reload();
   }
 
-  void _selectTab(int index) {
-    if (_tabIndex == index) return;
-    setState(() => _tabIndex = index);
+  void _selectSource(VideoSourceType next) {
+    if (_source == next) return;
+    setState(() {
+      _source = next;
+      _error = null;
+      _items = const <UnifiedVideoItem>[];
+      _total = 0;
+      if (next == VideoSourceType.picacg &&
+          _macCmsCategories.isEmpty &&
+          widget.macCmsLoader == null) {
+        _macCmsCategories = MacCmsVideoNetwork().cachedCategories;
+      }
+    });
+    _reload();
+  }
+
+  void _selectJmTab(int index) {
+    if (_jmTabIndex == index) return;
+    setState(() => _jmTabIndex = index);
+    _reload();
+  }
+
+  void _selectMacCmsCategory(VideoCategory? category) {
+    if (category == null) {
+      if (_macCmsSelectedTypeId.isEmpty && _macCmsSelectedParentId.isEmpty) {
+        return;
+      }
+      setState(() {
+        _macCmsSelectedTypeId = '';
+        _macCmsSelectedParentId = '';
+      });
+      _reload();
+      return;
+    }
+    final nextParentId = category.isTopLevel ? category.id : category.parentId;
+    if (_macCmsSelectedTypeId == category.id &&
+        _macCmsSelectedParentId == nextParentId) {
+      return;
+    }
+    setState(() {
+      _macCmsSelectedTypeId = category.id;
+      _macCmsSelectedParentId = nextParentId;
+    });
     _reload();
   }
 
   Future<void> _reload() async {
     final generation = ++_generation;
+    final activeSource = _source;
     setState(() {
       _loading = true;
       _loadingMore = false;
       _error = null;
       _page = 1;
     });
-    final result = await _loadPage(1);
-    if (!mounted || generation != _generation) return;
+    final result = await _loadPage(1, activeSource);
+    if (!mounted || generation != _generation || activeSource != _source) {
+      return;
+    }
     setState(() {
       _loading = false;
       if (result.error) {
         _error = result.errorMessageWithoutNull;
-        _items = const <JmVideoItem>[];
+        _items = const <UnifiedVideoItem>[];
         _total = 0;
       } else {
         _items = result.data.items;
         _total = result.data.total;
+        if (result.data.categories.isNotEmpty) {
+          _macCmsCategories = result.data.categories;
+        }
       }
     });
   }
 
-  static String _itemIdentity(JmVideoItem item) {
+  static String _itemIdentity(UnifiedVideoItem item) {
     final cleanId = item.id.trim();
-    if (cleanId.isNotEmpty) return cleanId;
-    return 'title:${item.title.trim()}';
+    if (cleanId.isNotEmpty) return '${item.source.key}:$cleanId';
+    return '${item.source.key}:title:${item.title.trim()}';
   }
 
   Future<void> _loadMore() async {
     if (_loadingMore || _items.length >= _total) return;
     final generation = _generation;
+    final activeSource = _source;
     setState(() => _loadingMore = true);
     final nextPage = _page + 1;
-    final result = await _loadPage(nextPage);
-    if (!mounted || generation != _generation) return;
+    final result = await _loadPage(nextPage, activeSource);
+    if (!mounted || generation != _generation || activeSource != _source) {
+      return;
+    }
     if (result.error) {
       setState(() => _loadingMore = false);
       ScaffoldMessenger.maybeOf(context)
@@ -112,7 +198,7 @@ class _VideoPageState extends State<VideoPage> {
       return;
     }
     final seen = <String>{for (final item in _items) _itemIdentity(item)};
-    final added = <JmVideoItem>[];
+    final added = <UnifiedVideoItem>[];
     for (final item in result.data.items) {
       if (seen.add(_itemIdentity(item))) {
         added.add(item);
@@ -121,19 +207,122 @@ class _VideoPageState extends State<VideoPage> {
     setState(() {
       _loadingMore = false;
       _page = nextPage;
-      _items = <JmVideoItem>[..._items, ...added];
+      _items = <UnifiedVideoItem>[..._items, ...added];
       _total = added.isEmpty ? _items.length : result.data.total;
+      if (result.data.categories.isNotEmpty) {
+        _macCmsCategories = result.data.categories;
+      }
     });
   }
 
-  Future<Res<({List<JmVideoItem> items, int total})>> _loadPage(int page) {
-    final tab = _tabs[_tabIndex];
+  Future<
+    Res<
+      ({
+        List<UnifiedVideoItem> items,
+        int total,
+        List<VideoCategory> categories,
+      })
+    >
+  >
+  _loadPage(int page, VideoSourceType source) async {
     final typedQuery = _search.text.trim();
-    return _loader(
+    if (source == VideoSourceType.picacg) {
+      return _macCmsLoader(
+        page: page,
+        typeId: _macCmsSelectedTypeId,
+        searchQuery: typedQuery,
+      );
+    }
+    final tab = _jmTabs[_jmTabIndex];
+    final jmResult = await _jmLoader(
       page: page,
       videoType: tab.type,
       searchQuery: typedQuery.isEmpty ? tab.query : typedQuery,
       subCategory: tab.type == 'dirt' ? _dirtSubCategory : '',
+    );
+    if (jmResult.error) return Res(null, errorMessage: jmResult.errorMessage);
+    return Res((
+      items: jmResult.data.items
+          .map(jmVideoItemToUnified)
+          .toList(growable: false),
+      total: jmResult.data.total,
+      categories: const <VideoCategory>[],
+    ));
+  }
+
+  List<VideoCategory> get _topLevelMacCmsCategories {
+    if (_macCmsCategories.isEmpty) return const <VideoCategory>[];
+    final allIds = _macCmsCategories.map((c) => c.id).toSet();
+    final tops = _macCmsCategories
+        .where((c) => c.isTopLevel || !allIds.contains(c.parentId))
+        .toList(growable: false);
+    return tops.isNotEmpty ? tops : _macCmsCategories;
+  }
+
+  List<VideoCategory> get _childMacCmsCategories {
+    if (_macCmsSelectedParentId.isEmpty) return const <VideoCategory>[];
+    return _macCmsCategories
+        .where((c) => c.parentId == _macCmsSelectedParentId && c.id != c.parentId)
+        .toList(growable: false);
+  }
+
+  void _showAllMacCmsCategoriesSheet() {
+    if (_macCmsCategories.isEmpty) return;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.surfaceColor,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                '全部分类（${_macCmsCategories.length}）',
+                style: AppTypography.section(sheetContext).copyWith(fontSize: 16),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      ChoiceChip(
+                        key: const Key('maccms-sheet-cat-all'),
+                        label: const Text('全部'),
+                        selected: _macCmsSelectedTypeId.isEmpty,
+                        onSelected: (_) {
+                          Navigator.of(sheetContext).pop();
+                          _selectMacCmsCategory(null);
+                        },
+                      ),
+                      ..._macCmsCategories.map(
+                        (cat) => ChoiceChip(
+                          key: ValueKey<String>('maccms-sheet-cat-${cat.id}'),
+                          label: Text(cat.name),
+                          selected: _macCmsSelectedTypeId == cat.id,
+                          onSelected: (_) {
+                            Navigator.of(sheetContext).pop();
+                            _selectMacCmsCategory(cat);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -145,15 +334,17 @@ class _VideoPageState extends State<VideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final activeTab = _tabs[_tabIndex];
+    final activeJmTab = _jmTabs[_jmTabIndex];
     final scheme = context.colorScheme;
+    final childCategories = _childMacCmsCategories;
+
     return Scaffold(
       backgroundColor: context.pageBackground,
       body: SafeArea(
         bottom: false,
         child: Column(
           children: <Widget>[
-            // Editorial header
+            // Editorial header + dual-source pill
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.sm,
@@ -175,7 +366,11 @@ class _VideoPageState extends State<VideoPage> {
                       children: <Widget>[
                         Text('影视', style: AppTypography.section(context)),
                         Text(
-                          '即时签发 HLS 播放链路',
+                          _source == VideoSourceType.picacg
+                              ? '哔咔动漫 · MacCMS 全分类免鉴权'
+                              : '即时签发 HLS 播放链路',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: AppTypography.meta(context).copyWith(
                             color: context.secondaryTextColor,
                           ),
@@ -184,20 +379,47 @@ class _VideoPageState extends State<VideoPage> {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
+                    padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: context.successColor.withValues(alpha: 0.14),
-                      borderRadius: AppRadius.pill(24),
-                    ),
-                    child: Text(
-                      '免缓存直连',
-                      style: AppTypography.meta(context).copyWith(
-                        color: context.successColor,
-                        fontWeight: FontWeight.w600,
+                      color: context.elevatedSurfaceColor,
+                      borderRadius: AppRadius.pill(28),
+                      border: Border.all(
+                        color: context.hairlineBorderColor,
+                        width: 0.6,
                       ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: VideoSourceType.values.map((src) {
+                        final selected = src == _source;
+                        return GestureDetector(
+                          key: ValueKey<String>('video-source-${src.key}'),
+                          onTap: () => _selectSource(src),
+                          child: AnimatedContainer(
+                            duration: AppMotion.quick,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? scheme.primary
+                                  : Colors.transparent,
+                              borderRadius: AppRadius.pill(24),
+                            ),
+                            child: Text(
+                              src.label,
+                              style: AppTypography.meta(context).copyWith(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: selected
+                                    ? scheme.onPrimary
+                                    : context.secondaryTextColor,
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(growable: false),
                     ),
                   ),
                 ],
@@ -233,8 +455,10 @@ class _VideoPageState extends State<VideoPage> {
                         controller: _search,
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) => _reload(),
-                        decoration: const InputDecoration(
-                          hintText: '搜索影视',
+                        decoration: InputDecoration(
+                          hintText: _source == VideoSourceType.picacg
+                              ? '搜索哔咔动漫 / 影视'
+                              : '搜索影视',
                           border: InputBorder.none,
                           isDense: true,
                           contentPadding: EdgeInsets.zero,
@@ -254,91 +478,201 @@ class _VideoPageState extends State<VideoPage> {
                 ),
               ),
             ),
-            // Segmented pool tabs
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              child: Container(
-                height: 40,
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: context.elevatedSurfaceColor,
-                  borderRadius: AppRadius.brLg,
-                  border: Border.all(
-                    color: context.hairlineBorderColor,
-                    width: 0.6,
+            if (_source == VideoSourceType.jm) ...<Widget>[
+              // JM segmented pool tabs
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: context.elevatedSurfaceColor,
+                    borderRadius: AppRadius.brLg,
+                    border: Border.all(
+                      color: context.hairlineBorderColor,
+                      width: 0.6,
+                    ),
                   ),
-                ),
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _tabs.length,
-                  itemBuilder: (context, index) {
-                    final selected = index == _tabIndex;
-                    return GestureDetector(
-                      onTap: () => _selectTab(index),
-                      child: AnimatedContainer(
-                        duration: AppMotion.quick,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? context.surfaceColor
-                              : context.elevatedSurfaceColor.withValues(
-                                  alpha: 0,
-                                ),
-                          borderRadius: AppRadius.brMd,
-                        ),
-                        child: Text(
-                          _tabs[index].label,
-                          style: AppTypography.meta(context).copyWith(
-                            fontWeight: FontWeight.w600,
+                  child: ListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _jmTabs.length,
+                    itemBuilder: (context, index) {
+                      final selected = index == _jmTabIndex;
+                      return GestureDetector(
+                        onTap: () => _selectJmTab(index),
+                        child: AnimatedContainer(
+                          duration: AppMotion.quick,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
                             color: selected
-                                ? context.primaryTextColor
-                                : context.secondaryTextColor,
+                                ? context.surfaceColor
+                                : context.elevatedSurfaceColor.withValues(
+                                    alpha: 0,
+                                  ),
+                            borderRadius: AppRadius.brMd,
+                          ),
+                          child: Text(
+                            _jmTabs[index].label,
+                            style: AppTypography.meta(context).copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: selected
+                                  ? context.primaryTextColor
+                                  : context.secondaryTextColor,
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            if (activeTab.type == 'dirt')
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
-                child: SizedBox(
-                  height: 36,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                    ),
-                    itemCount: jmDirtSubCategories.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 6),
-                    itemBuilder: (_, index) {
-                      final sub = jmDirtSubCategories[index];
-                      final selected = _dirtSubCategory == sub.key;
-                      return ChoiceChip(
-                        key: ValueKey<String>('dirt-sub-${sub.key}'),
-                        label: Text(sub.label),
-                        selected: selected,
-                        selectedColor: scheme.primary,
-                        labelStyle: TextStyle(
-                          fontSize: 12,
-                          color: selected
-                              ? scheme.onPrimary
-                              : context.secondaryTextColor,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (picked) {
-                          if (!picked || _dirtSubCategory == sub.key) return;
-                          setState(() => _dirtSubCategory = sub.key);
-                          _reload();
-                        },
                       );
                     },
                   ),
                 ),
               ),
+              if (activeJmTab.type == 'dirt')
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                      ),
+                      itemCount: jmDirtSubCategories.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (_, index) {
+                        final sub = jmDirtSubCategories[index];
+                        final selected = _dirtSubCategory == sub.key;
+                        return ChoiceChip(
+                          key: ValueKey<String>('dirt-sub-${sub.key}'),
+                          label: Text(sub.label),
+                          selected: selected,
+                          selectedColor: scheme.primary,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            color: selected
+                                ? scheme.onPrimary
+                                : context.secondaryTextColor,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (picked) {
+                            if (!picked || _dirtSubCategory == sub.key) return;
+                            setState(() => _dirtSubCategory = sub.key);
+                            _reload();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
+            ] else ...<Widget>[
+              // PicACG MacCMS top-level categories + "全部分类" expander
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: <Widget>[
+                            ChoiceChip(
+                              key: const Key('maccms-cat-all'),
+                              label: const Text('全部'),
+                              selected: _macCmsSelectedTypeId.isEmpty,
+                              selectedColor: scheme.primary,
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                color: _macCmsSelectedTypeId.isEmpty
+                                    ? scheme.onPrimary
+                                    : context.secondaryTextColor,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) => _selectMacCmsCategory(null),
+                            ),
+                            ..._topLevelMacCmsCategories.map((cat) {
+                              final selected =
+                                  _macCmsSelectedTypeId == cat.id ||
+                                  _macCmsSelectedParentId == cat.id;
+                              return Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: ChoiceChip(
+                                  key: ValueKey<String>(
+                                    'maccms-cat-${cat.id}',
+                                  ),
+                                  label: Text(cat.name),
+                                  selected: selected,
+                                  selectedColor: scheme.primary,
+                                  labelStyle: TextStyle(
+                                    fontSize: 12,
+                                    color: selected
+                                        ? scheme.onPrimary
+                                        : context.secondaryTextColor,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) => _selectMacCmsCategory(cat),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_macCmsCategories.isNotEmpty)
+                      TextButton.icon(
+                        key: const Key('maccms-all-categories-btn'),
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _showAllMacCmsCategoriesSheet,
+                        icon: const Icon(Icons.tune_rounded, size: 15),
+                        label: Text(
+                          '分类(${_macCmsCategories.length})',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (childCategories.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: SizedBox(
+                    height: 34,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                      ),
+                      itemCount: childCategories.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (_, index) {
+                        final sub = childCategories[index];
+                        final selected = _macCmsSelectedTypeId == sub.id;
+                        return ChoiceChip(
+                          key: ValueKey<String>('maccms-sub-${sub.id}'),
+                          label: Text(sub.name),
+                          selected: selected,
+                          selectedColor: scheme.primary,
+                          labelStyle: TextStyle(
+                            fontSize: 11.5,
+                            color: selected
+                                ? scheme.onPrimary
+                                : context.secondaryTextColor,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) => _selectMacCmsCategory(sub),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             Expanded(child: _buildBody()),
           ],
@@ -360,7 +694,18 @@ class _VideoPageState extends State<VideoPage> {
         ),
       );
     }
-    final activeTabType = _tabs[_tabIndex].type;
+    if (_items.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text('暂无内容'),
+            TextButton(onPressed: _reload, child: const Text('刷新')),
+          ],
+        ),
+      );
+    }
+    final activeJmType = _jmTabs[_jmTabIndex].type;
     return RefreshIndicator(
       onRefresh: _reload,
       child: CustomScrollView(
@@ -380,9 +725,21 @@ class _VideoPageState extends State<VideoPage> {
                 item: _items[index],
                 onTap: () {
                   final item = _items[index];
+                  if (item.source == VideoSourceType.picacg) {
+                    context.push(
+                      Uri(
+                        path: '/video/player/${item.id}',
+                        queryParameters: <String, String>{
+                          'source': VideoSourceType.picacg.key,
+                          'title': item.title,
+                        },
+                      ).toString(),
+                    );
+                    return;
+                  }
                   final effectiveType = item.videoType.isNotEmpty
                       ? item.videoType
-                      : activeTabType;
+                      : activeJmType;
                   context.push(
                     Uri(
                       path: '/video/player/${item.id}',
@@ -424,16 +781,14 @@ class _VideoPageState extends State<VideoPage> {
 class _VideoCard extends StatelessWidget {
   const _VideoCard({required this.item, required this.onTap});
 
-  final JmVideoItem item;
+  final UnifiedVideoItem item;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final subtitleParts = <String>[
-      if (item.works.isNotEmpty) item.works.first,
-      if (item.characters.isNotEmpty) item.characters.first,
-    ];
-    final subtitle = subtitleParts.join(' · ');
+    final badgeText = item.remarks.isNotEmpty
+        ? item.remarks
+        : (item.videoType.isNotEmpty ? item.videoType : 'HLS');
 
     return InkWell(
       onTap: onTap,
@@ -448,7 +803,7 @@ class _VideoCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  item.photo.isEmpty
+                  item.coverUrl.isEmpty
                       ? ColoredBox(
                           color: context.elevatedSurfaceColor,
                           child: Icon(
@@ -457,8 +812,10 @@ class _VideoCard extends StatelessWidget {
                           ),
                         )
                       : Image.network(
-                          item.photo,
-                          headers: imageHeaders(),
+                          item.coverUrl,
+                          headers: item.source == VideoSourceType.jm
+                              ? imageHeaders()
+                              : null,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => ColoredBox(
                             color: context.elevatedSurfaceColor,
@@ -472,6 +829,7 @@ class _VideoCard extends StatelessWidget {
                     right: 6,
                     bottom: 6,
                     child: Container(
+                      constraints: const BoxConstraints(maxWidth: 120),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
                         vertical: 2,
@@ -481,7 +839,9 @@ class _VideoCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: Text(
-                        item.videoType.isNotEmpty ? item.videoType : 'HLS',
+                        badgeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: AppTypography.meta(context).copyWith(
                           fontSize: 10,
                           color: context.onImageColor,
@@ -501,11 +861,11 @@ class _VideoCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: AppTypography.cardTitle(context).copyWith(fontSize: 12.5),
           ),
-          if (subtitle.isNotEmpty)
+          if (item.subtitle.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                subtitle,
+                item.subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.meta(context).copyWith(

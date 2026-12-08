@@ -17,14 +17,23 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../../database/joy_database.dart';
+import '../../database/video_history_helper.dart';
 import '../../foundation/log.dart';
 import '../../network/jm/jm_network.dart';
+import '../../network/jm/jm_video_adapter.dart';
+import '../../network/maccms/maccms_video_network.dart';
 import '../../network/res.dart';
+import '../../network/video/video_source_models.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import 'hls_quality.dart';
+import 'widgets/media_kit_video_player.dart';
+import 'widgets/video_episode_panel.dart';
 
 typedef JmVideoDetailLoader = Future<Res<JmVideoDetail>> Function(String id);
+typedef UnifiedVideoDetailLoader =
+    Future<Res<UnifiedVideoDetail>> Function(String id);
 typedef DirectVideoPlayerBuilder =
     Widget Function(
       BuildContext context,
@@ -173,10 +182,15 @@ class VideoPlayerPage extends StatefulWidget {
   const VideoPlayerPage({
     super.key,
     required this.videoId,
+    this.sourceKey = 'jm',
     this.videoType = '',
     this.initialTitle = '',
     this.initialBacklink = '',
+    this.initialLineIndex,
+    this.initialEpisodeIndex,
     this.loader,
+    this.macCmsLoader,
+    this.historyHelper,
     this.directPlayerBuilder,
     this.directHlsWebViewBuilder,
     this.webViewBuilder,
@@ -189,10 +203,15 @@ class VideoPlayerPage extends StatefulWidget {
   });
 
   final String videoId;
+  final String sourceKey;
   final String videoType;
   final String initialTitle;
   final String initialBacklink;
+  final int? initialLineIndex;
+  final int? initialEpisodeIndex;
   final JmVideoDetailLoader? loader;
+  final UnifiedVideoDetailLoader? macCmsLoader;
+  final VideoHistoryHelper? historyHelper;
   final DirectVideoPlayerBuilder? directPlayerBuilder;
   final DirectHlsWebViewBuilder? directHlsWebViewBuilder;
   final VideoWebViewBuilder? webViewBuilder;
@@ -208,7 +227,8 @@ class VideoPlayerPage extends StatefulWidget {
 class _VideoPlayerPageState extends State<VideoPlayerPage> {
   final Set<String> _failedSources = <String>{};
   int _loadGeneration = 0;
-  JmVideoDetail? _detail;
+  int _playbackGeneration = 0;
+  UnifiedVideoDetail? _detail;
   String? _error;
   String? _extractedSource;
   String? _directFallbackSource;
@@ -227,12 +247,67 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   Future<void> _fullscreenTransition = Future<void>.value();
   int _fullscreenGeneration = 0;
 
-  JmVideoDetailLoader get _loader =>
-      widget.loader ??
-      (id) => JmNetwork().getVideoDetail(id, videoType: widget.videoType);
+  int _selectedLineIndex = 0;
+  int _selectedEpisodeIndex = 0;
+  Duration _resumePosition = Duration.zero;
+
+  VideoSourceType get _sourceType => VideoSourceType.fromKey(widget.sourceKey);
+
+  List<VideoPlayLine> get _lines => _detail?.lines ?? const <VideoPlayLine>[];
+
+  List<VideoPlayEpisode> get _currentLineEpisodes {
+    if (_lines.isEmpty) return const <VideoPlayEpisode>[];
+    final safeLine = _selectedLineIndex.clamp(0, _lines.length - 1);
+    return _lines[safeLine].episodes;
+  }
+
+  VideoPlayEpisode? get _currentEpisode {
+    final detail = _detail;
+    if (detail == null) return null;
+    return detail
+        .resolveEpisode(
+          lineIndex: _selectedLineIndex,
+          episodeIndex: _selectedEpisodeIndex,
+        )
+        .episode;
+  }
+
+  String get _activeRawVideoSrc => _currentEpisode?.url ?? '';
+
+  bool get _hasNextEpisode {
+    final episodes = _currentLineEpisodes;
+    return _selectedEpisodeIndex + 1 < episodes.length;
+  }
+
+  VideoHistoryHelper? _safeHistoryHelper() {
+    if (widget.historyHelper != null) return widget.historyHelper;
+    try {
+      return VideoHistoryHelper(JoyDatabase.instance.core);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Res<UnifiedVideoDetail>> _fetchDetail(String id) async {
+    if (_sourceType == VideoSourceType.picacg) {
+      final macCmsLoader =
+          widget.macCmsLoader ?? MacCmsVideoNetwork().getVideoDetail;
+      return macCmsLoader(id);
+    }
+    final jmLoader =
+        widget.loader ??
+        (targetId) =>
+            JmNetwork().getVideoDetail(targetId, videoType: widget.videoType);
+    final jmResult = await jmLoader(id);
+    if (jmResult.error) return Res(null, errorMessage: jmResult.errorMessage);
+    return Res(jmVideoDetailToUnified(jmResult.data));
+  }
 
   String get _fullUrl {
     final detail = _detail;
+    if (_sourceType == VideoSourceType.picacg) {
+      return _directSource.isNotEmpty ? _directSource : _activeRawVideoSrc;
+    }
     return resolveJmVideoPageUrl(
       widget.videoId,
       fullUrl: detail?.fullUrl ?? '',
@@ -242,8 +317,12 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   String get _directSource {
-    final raw = _extractedSource ?? _detail?.videoSrc ?? '';
-    final original = safeRemoteHttpUri(raw, base: Uri.parse(_fullUrl));
+    final raw = _extractedSource ?? _activeRawVideoSrc;
+    if (raw.trim().isEmpty) return '';
+    final original = safeRemoteHttpUri(
+      raw,
+      base: _sourceType == VideoSourceType.jm ? Uri.parse(_fullUrl) : null,
+    );
     return (_selectedQualityUri ?? _qualityMasterUri ?? original)?.toString() ??
         '';
   }
@@ -258,7 +337,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           .getUrl(uri)
           .timeout(const Duration(seconds: 8));
       request.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0');
-      request.headers.set(HttpHeaders.refererHeader, _fullUrl);
+      if (_fullUrl.isNotEmpty) {
+        request.headers.set(HttpHeaders.refererHeader, _fullUrl);
+      }
       final response = await request.close().timeout(
         const Duration(seconds: 8),
       );
@@ -271,7 +352,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     }
   }
 
-  Future<void> _discoverHlsQualities(Uri source, int generation) async {
+  Future<void> _discoverHlsQualities(
+    Uri source,
+    int generation,
+    int playbackGeneration,
+  ) async {
     if (!isHlsManifestCandidate(source)) return;
     try {
       final manifest = await _hlsLoader(source);
@@ -280,6 +365,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       bool isStale() =>
           !mounted ||
           generation != _loadGeneration ||
+          playbackGeneration != _playbackGeneration ||
           source.toString() != _directSource;
       if (isStale()) return;
       for (final variant in parsed.take(12)) {
@@ -298,13 +384,26 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         'source=${_describeRemoteUri(source.toString())} variants=${selectable.length}',
       );
     } catch (error) {
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted ||
+          generation != _loadGeneration ||
+          playbackGeneration != _playbackGeneration) {
+        return;
+      }
       Log.w(
         'Video HLS quality discovery failed',
         error: '${_describeRemoteUri(source.toString())} ${error.runtimeType}',
       );
     }
   }
+
+  String get _currentQualityLabel => _selectedQualityUri == null
+      ? '自动'
+      : _qualityVariants
+            .firstWhere(
+              (variant) => variant.uri == _selectedQualityUri,
+              orElse: () => _qualityVariants.first,
+            )
+            .label;
 
   void _selectQuality(String value) {
     HlsVariant? selected;
@@ -334,7 +433,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   Future<bool> _isRemoteUriAllowed(Uri uri) async {
     final checker = widget.remoteUriChecker;
     if (checker != null) return checker(uri);
-    return isJmPlaybackRemoteUriAllowed(uri);
+    return isPlaybackRemoteUriAllowed(
+      uri,
+      trustJmHosts: _sourceType == VideoSourceType.jm,
+    );
   }
 
   @override
@@ -345,53 +447,96 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
-    final loader = _loader;
+    final playbackGen = ++_playbackGeneration;
     final videoId = widget.videoId;
-    Log.i('Video detail load', 'id=$videoId');
+    Log.i('Video detail load', 'source=${_sourceType.key} id=$videoId');
+
+    final savedHistory = _safeHistoryHelper()?.find(_sourceType.key, videoId);
+    final requestedLine =
+        widget.initialLineIndex ?? savedHistory?.lineIndex ?? 0;
+    final requestedEp =
+        widget.initialEpisodeIndex ?? savedHistory?.episodeIndex ?? 0;
+    final resumePos =
+        (widget.initialLineIndex == null &&
+                widget.initialEpisodeIndex == null &&
+                savedHistory != null &&
+                savedHistory.positionMs > 0)
+            ? Duration(milliseconds: savedHistory.positionMs)
+            : Duration.zero;
+
     try {
-      final result = await loader(videoId);
+      final result = await _fetchDetail(videoId);
       var canPlayDirectly = false;
       var sourceDescription = 'n/a';
       Uri? directSource;
+      var resolvedLine = 0;
+      var resolvedEp = 0;
+
       if (!result.error) {
-        final pageUrl = resolveJmVideoPageUrl(
-          videoId,
-          fullUrl: result.data.fullUrl,
-          backlink: result.data.backlink,
-          initialBacklink: widget.initialBacklink,
+        final resolved = result.data.resolveEpisode(
+          lineIndex: requestedLine,
+          episodeIndex: requestedEp,
         );
-        final source = safeRemoteHttpUri(
-          result.data.videoSrc,
-          base: Uri.parse(pageUrl),
-        );
-        sourceDescription = _describeRemoteUri(
-          result.data.videoSrc,
-          base: Uri.parse(pageUrl),
-        );
-        if (result.data.videoSrc.isNotEmpty && source != null) {
+        resolvedLine = resolved.lineIndex;
+        resolvedEp = resolved.episodeIndex;
+        final rawSrc = resolved.episode?.url ?? '';
+        final jmPageUrl = _sourceType == VideoSourceType.jm
+            ? resolveJmVideoPageUrl(
+                videoId,
+                fullUrl: result.data.fullUrl,
+                backlink: result.data.backlink,
+                initialBacklink: widget.initialBacklink,
+              )
+            : '';
+        final baseUri = _sourceType == VideoSourceType.jm
+            ? Uri.parse(jmPageUrl)
+            : null;
+        final source = safeRemoteHttpUri(rawSrc, base: baseUri);
+        sourceDescription = _describeRemoteUri(rawSrc, base: baseUri);
+        if (rawSrc.isNotEmpty && source != null) {
           canPlayDirectly = await _isRemoteUriAllowed(source);
           if (canPlayDirectly) directSource = source;
         }
       }
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted ||
+          generation != _loadGeneration ||
+          playbackGen != _playbackGeneration) {
+        return;
+      }
       Log.i(
         'Video detail result',
-        'id=$videoId error=${result.error} source=$sourceDescription '
-            'direct=$canPlayDirectly',
+        'source=${_sourceType.key} id=$videoId error=${result.error} '
+            'url=$sourceDescription direct=$canPlayDirectly',
       );
       setState(() {
         _loading = false;
         if (result.error) {
           _error = result.errorMessageWithoutNull;
-          _useWebView = true;
+          _useWebView = _sourceType == VideoSourceType.jm;
         } else {
-          _error = null;
           _detail = result.data;
-          _useWebView = !canPlayDirectly;
+          _selectedLineIndex = resolvedLine;
+          _selectedEpisodeIndex = resolvedEp;
+          _resumePosition = resumePos;
+          if (!canPlayDirectly && _sourceType == VideoSourceType.picacg) {
+            _error = result.data.hasPlayableSource
+                ? '播放地址安全校验未通过或域名解析失败'
+                : '该作品暂无可用播放线路';
+            _useWebView = false;
+          } else {
+            _error = null;
+            _useWebView = !canPlayDirectly;
+          }
         }
       });
+      if (!result.error) {
+        _saveHistoryRecord(
+          position: resumePos,
+          duration: Duration.zero,
+        );
+      }
       if (directSource != null) {
-        unawaited(_discoverHlsQualities(directSource, generation));
+        unawaited(_discoverHlsQualities(directSource, generation, playbackGen));
       }
     } catch (error, stackTrace) {
       if (!mounted || generation != _loadGeneration) return;
@@ -399,16 +544,114 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       setState(() {
         _loading = false;
         _error = '视频详情加载失败';
-        _useWebView = true;
+        _useWebView = _sourceType == VideoSourceType.jm;
       });
     }
+  }
+
+  Future<void> _switchSelection({
+    required int lineIndex,
+    required int episodeIndex,
+  }) async {
+    final detail = _detail;
+    if (detail == null) return;
+    final resolved = detail.resolveEpisode(
+      lineIndex: lineIndex,
+      episodeIndex: episodeIndex,
+    );
+    final episode = resolved.episode;
+    if (episode == null) return;
+
+    final loadGen = _loadGeneration;
+    final playbackGen = ++_playbackGeneration;
+    setState(() {
+      _selectedLineIndex = resolved.lineIndex;
+      _selectedEpisodeIndex = resolved.episodeIndex;
+      _resumePosition = Duration.zero;
+      _qualityVariants = const <HlsVariant>[];
+      _selectedQualityUri = null;
+      _qualityMasterUri = null;
+      _directFallbackSource = null;
+      _useWebView = false;
+      _webFailed = false;
+      _error = null;
+    });
+    _saveHistoryRecord(position: Duration.zero, duration: Duration.zero);
+
+    final uri = safeRemoteHttpUri(
+      episode.url,
+      base: _sourceType == VideoSourceType.jm ? Uri.parse(_fullUrl) : null,
+    );
+    final allowed = uri != null && await _isRemoteUriAllowed(uri);
+    if (!mounted ||
+        loadGen != _loadGeneration ||
+        playbackGen != _playbackGeneration) {
+      return;
+    }
+    if (!allowed) {
+      setState(() {
+        _error = '播放地址安全校验未通过或域名解析失败';
+        _useWebView = false;
+      });
+      return;
+    }
+    unawaited(_discoverHlsQualities(uri, loadGen, playbackGen));
+  }
+
+  void _playNextEpisode() {
+    if (!_hasNextEpisode) return;
+    unawaited(
+      _switchSelection(
+        lineIndex: _selectedLineIndex,
+        episodeIndex: _selectedEpisodeIndex + 1,
+      ),
+    );
+  }
+
+  void _recordPlaybackProgress(Duration position, Duration duration) {
+    _saveHistoryRecord(position: position, duration: duration);
+  }
+
+  void _onPlaybackCompleted() {
+    if (_hasNextEpisode && mounted) {
+      _playNextEpisode();
+    }
+  }
+
+  void _saveHistoryRecord({
+    required Duration position,
+    required Duration duration,
+  }) {
+    final helper = _safeHistoryHelper();
+    final detail = _detail;
+    if (helper == null || detail == null || widget.videoId.trim().isEmpty) {
+      return;
+    }
+    final episode = _currentEpisode;
+    helper.upsert(
+      VideoHistoryRecord(
+        sourceKey: _sourceType.key,
+        videoId: widget.videoId,
+        title: detail.title.isNotEmpty ? detail.title : widget.initialTitle,
+        coverUrl: detail.coverUrl,
+        lineIndex: _selectedLineIndex,
+        episodeIndex: _selectedEpisodeIndex,
+        episodeName: episode?.name ?? '',
+        positionMs: position.inMilliseconds,
+        durationMs: duration.inMilliseconds,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
   }
 
   @override
   void didUpdateWidget(covariant VideoPlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoId == widget.videoId &&
-        oldWidget.videoType == widget.videoType) {
+        oldWidget.videoType == widget.videoType &&
+        oldWidget.sourceKey == widget.sourceKey &&
+        oldWidget.initialLineIndex == widget.initialLineIndex &&
+        oldWidget.initialEpisodeIndex == widget.initialEpisodeIndex) {
       return;
     }
     if (_isFullscreen) {
@@ -427,6 +670,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     _qualityVariants = const <HlsVariant>[];
     _selectedQualityUri = null;
     _qualityMasterUri = null;
+    _selectedLineIndex = 0;
+    _selectedEpisodeIndex = 0;
+    _resumePosition = Duration.zero;
     _isFullscreen = false;
     _useWebView = false;
     _webFailed = false;
@@ -442,16 +688,23 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _detail?.title.isNotEmpty == true
-        ? _detail!.title
+    final detail = _detail;
+    final baseTitle = detail?.title.isNotEmpty == true
+        ? detail!.title
         : widget.initialTitle;
+    final currentEp = _currentEpisode;
+    final fullPlayerTitle =
+        currentEp != null && _currentLineEpisodes.length > 1
+            ? '$baseTitle · ${currentEp.name}'
+            : baseTitle;
     final semantic = context.semanticColors;
+
     return Scaffold(
       backgroundColor: semantic.readerCanvas,
       appBar: _isFullscreen
           ? null
           : AppBar(
-              title: Text(title.isEmpty ? '影视播放' : title),
+              title: Text(baseTitle.isEmpty ? '影视播放' : baseTitle),
               backgroundColor: semantic.readerCanvas,
               foregroundColor: semantic.readerControlForeground,
               actions: <Widget>[
@@ -464,43 +717,158 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _isFullscreen
+          ? SizedBox.expand(child: _buildPlayer(fullPlayerTitle))
           : Column(
               children: <Widget>[
-                Expanded(child: _buildPlayer()),
-                if (!_isFullscreen && _qualityVariants.length >= 2)
-                  _buildQualitySelector(),
-                if (!_isFullscreen && _error != null)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(color: semantic.readerControlForeground),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: _buildPlayer(fullPlayerTitle),
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.only(
+                      bottom: bottomContentInset(context, spacing: AppSpacing.md),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (_qualityVariants.length >= 2)
+                          _buildQualitySelector(),
+                        if (detail != null)
+                          VideoEpisodePanel(
+                            lines: detail.lines,
+                            selectedLineIndex: _selectedLineIndex,
+                            selectedEpisodeIndex: _selectedEpisodeIndex,
+                            onSelectLine: (index) => _switchSelection(
+                              lineIndex: index,
+                              episodeIndex: _selectedEpisodeIndex,
+                            ),
+                            onSelectEpisode: (index) => _switchSelection(
+                              lineIndex: _selectedLineIndex,
+                              episodeIndex: index,
+                            ),
+                          ),
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Text(
+                              _error!,
+                              style: TextStyle(
+                                color: semantic.readerControlForeground,
+                              ),
+                            ),
+                          ),
+                        if (detail != null &&
+                            (detail.remarks.isNotEmpty ||
+                                detail.year.isNotEmpty ||
+                                detail.area.isNotEmpty ||
+                                detail.description.isNotEmpty ||
+                                detail.tags.isNotEmpty))
+                          _buildDetailMetadata(
+                            detail,
+                            semantic.readerControlForeground,
+                          ),
+                        Center(
+                          child: TextButton.icon(
+                            onPressed: _openExternal,
+                            icon: const Icon(Icons.open_in_new),
+                            label: const Text('浏览器打开'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                if (!_isFullscreen)
-                  TextButton.icon(
-                    onPressed: _openExternal,
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('浏览器打开'),
-                  ),
-                if (!_isFullscreen)
-                  SizedBox(
-                    height: bottomContentInset(context, spacing: AppSpacing.xs),
-                  ),
+                ),
               ],
             ),
     );
   }
 
+  Widget _buildDetailMetadata(
+    UnifiedVideoDetail detail,
+    Color foreground,
+  ) {
+    final metaParts = <String>[
+      if (detail.remarks.isNotEmpty) detail.remarks,
+      if (detail.year.isNotEmpty && detail.year != '0') detail.year,
+      if (detail.area.isNotEmpty) detail.area,
+      if (detail.lang.isNotEmpty) detail.lang,
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (metaParts.isNotEmpty)
+            Text(
+              metaParts.join(' · '),
+              style: TextStyle(
+                color: foreground.withValues(alpha: 0.72),
+                fontSize: 12,
+              ),
+            ),
+          if (detail.tags.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: detail.tags
+                    .take(10)
+                    .map(
+                      (tag) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          tag,
+                          style: TextStyle(
+                            color: foreground.withValues(alpha: 0.85),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ),
+          if (detail.description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                detail.description,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: foreground.withValues(alpha: 0.78),
+                  fontSize: 12.5,
+                  height: 1.45,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildQualitySelector() {
-    final selectedLabel = _selectedQualityUri == null
-        ? '自动'
-        : _qualityVariants
-              .firstWhere(
-                (variant) => variant.uri == _selectedQualityUri,
-                orElse: () => _qualityVariants.first,
-              )
-              .label;
+    final selectedLabel = _currentQualityLabel;
     return Align(
       alignment: Alignment.centerRight,
       child: PopupMenuButton<String>(
@@ -524,6 +892,112 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               const Icon(Icons.arrow_drop_down),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _showQualitySheet() {
+    if (_qualityVariants.length < 2) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              title: const Text('自动'),
+              trailing: _selectedQualityUri == null
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _selectQuality('');
+              },
+            ),
+            ..._qualityVariants.map(
+              (variant) => ListTile(
+                title: Text(variant.label),
+                trailing: _selectedQualityUri == variant.uri
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _selectQuality(variant.uri.toString());
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showLinesSheet() {
+    if (_lines.length <= 1) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: List<Widget>.generate(_lines.length, (index) {
+            final line = _lines[index];
+            return ListTile(
+              title: Text(line.name),
+              subtitle: Text('共 ${line.episodes.length} 集'),
+              trailing: index == _selectedLineIndex
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _switchSelection(
+                  lineIndex: index,
+                  episodeIndex: _selectedEpisodeIndex,
+                );
+              },
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  void _showEpisodesSheet() {
+    final episodes = _currentLineEpisodes;
+    if (episodes.length <= 1) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: GridView.builder(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          shrinkWrap: true,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+            childAspectRatio: 2.6,
+          ),
+          itemCount: episodes.length,
+          itemBuilder: (_, index) {
+            final selected = index == _selectedEpisodeIndex;
+            return OutlinedButton(
+              onPressed: () {
+                Navigator.of(sheetContext).pop();
+                _switchSelection(
+                  lineIndex: _selectedLineIndex,
+                  episodeIndex: index,
+                );
+              },
+              child: Text(
+                episodes[index].name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -568,20 +1042,35 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     return _fullscreenTransition;
   }
 
-  Widget _buildPlayer() {
+  Widget _buildPlayer(String title) {
     if (!_useWebView && _directSource.isNotEmpty) {
       final source = _directSource;
       final session = _loadGeneration;
-      void onFailure() => _onNativeFailureForSource(source, session);
+      final playbackSession = _playbackGeneration;
+      void onFailure() =>
+          _onNativeFailureForSource(source, session, playbackSession);
       final builder = widget.directPlayerBuilder;
       if (builder != null) {
         return builder(context, source, onFailure);
       }
-      return NativeVideoPlayer(
+      return MediaKitVideoPlayer(
+        key: ValueKey<String>(
+          'mk:${_sourceType.key}:${widget.videoId}:$_selectedLineIndex:$_selectedEpisodeIndex:$source',
+        ),
         source: source,
-        onFailure: onFailure,
+        title: title,
+        initialPosition: _resumePosition,
         isFullscreen: _isFullscreen,
         onToggleFullscreen: _toggleFullscreen,
+        onNextEpisode: _hasNextEpisode ? _playNextEpisode : null,
+        qualityLabel: _qualityVariants.length >= 2 ? _currentQualityLabel : null,
+        onOpenQuality: _qualityVariants.length >= 2 ? _showQualitySheet : null,
+        onOpenLines: _lines.length > 1 ? _showLinesSheet : null,
+        onOpenEpisodes:
+            _currentLineEpisodes.length > 1 ? _showEpisodesSheet : null,
+        onProgress: _recordPlaybackProgress,
+        onCompleted: _onPlaybackCompleted,
+        onFailure: onFailure,
       );
     }
     final directFallback = _directFallbackSource;
@@ -590,8 +1079,6 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       if (builder != null) {
         return builder(context, directFallback, _onDirectWebFailure);
       }
-      // Existing widget-test/custom integrations only provide the extracting
-      // builder. Production uses the dedicated local direct-HLS document.
       if (widget.webViewBuilder == null) {
         return DirectHlsVideoWebView(
           key: videoWebViewKey('direct:${directFallback.hashCode}'),
@@ -600,11 +1087,17 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         );
       }
     }
-    if (_webFailed) {
-      return const ColoredBox(
+    if (_webFailed || _sourceType == VideoSourceType.picacg) {
+      return ColoredBox(
         color: Colors.black,
         child: Center(
-          child: Text('网页播放失败，请使用浏览器打开', style: TextStyle(color: Colors.white)),
+          child: Text(
+            _sourceType == VideoSourceType.picacg
+                ? (_error ?? '暂无可播放的线路，请切换其他线路或用浏览器打开')
+                : '网页播放失败，请使用浏览器打开',
+            style: const TextStyle(color: Colors.white),
+            textAlign: TextAlign.center,
+          ),
         ),
       );
     }
@@ -626,8 +1119,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         (query.containsKey('st') || query.containsKey('e'));
   }
 
-  void _onNativeFailureForSource(String failed, int session) {
-    if (!mounted || session != _loadGeneration || failed != _directSource) {
+  void _onNativeFailureForSource(
+    String failed,
+    int session,
+    int playbackSession,
+  ) {
+    if (!mounted ||
+        session != _loadGeneration ||
+        playbackSession != _playbackGeneration ||
+        failed != _directSource) {
       return;
     }
     if (failed.isNotEmpty) _failedSources.add(failed);
@@ -636,6 +1136,33 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       error: 'stage=native_failed src=${_describeRemoteUri(failed)}',
     );
     if (_activeExtractedSource == failed) _activeExtractedSource = null;
+
+    if (_sourceType == VideoSourceType.picacg) {
+      for (var i = 0; i < _lines.length; i++) {
+        if (i == _selectedLineIndex) continue;
+        final eps = _lines[i].episodes;
+        if (eps.isEmpty) continue;
+        final targetIdx = _selectedEpisodeIndex.clamp(0, eps.length - 1);
+        final candidateUrl = eps[targetIdx].url;
+        if (!_failedSources.contains(candidateUrl)) {
+          ScaffoldMessenger.maybeOf(context)
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text('当前线路播放失败，已切换至 ${_lines[i].name}')),
+            );
+          unawaited(
+            _switchSelection(lineIndex: i, episodeIndex: targetIdx),
+          );
+          return;
+        }
+      }
+      setState(() {
+        _directFallbackSource = failed.isEmpty ? null : failed;
+        _useWebView = failed.isNotEmpty;
+      });
+      return;
+    }
+
     if (!_retriedSignatureRefresh &&
         _extractedSource == null &&
         _hasSignedPlaybackParams(failed)) {
@@ -656,9 +1183,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       'id=${widget.videoId} stage=hls_signature_refresh',
     );
     try {
-      final result = await _loader(widget.videoId);
+      final result = await _fetchDetail(widget.videoId);
       if (!mounted || session != _loadGeneration) return;
       if (!result.error) {
+        final episode = result.data
+            .resolveEpisode(
+              lineIndex: _selectedLineIndex,
+              episodeIndex: _selectedEpisodeIndex,
+            )
+            .episode;
         final pageUrl = resolveJmVideoPageUrl(
           widget.videoId,
           fullUrl: result.data.fullUrl,
@@ -666,7 +1199,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           initialBacklink: widget.initialBacklink,
         );
         final refreshed = safeRemoteHttpUri(
-          result.data.videoSrc,
+          episode?.url ?? '',
           base: Uri.parse(pageUrl),
         );
         final refreshedStr = refreshed?.toString() ?? '';
@@ -688,7 +1221,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             _qualityMasterUri = null;
             _useWebView = false;
           });
-          unawaited(_discoverHlsQualities(refreshed, session));
+          unawaited(
+            _discoverHlsQualities(refreshed, session, _playbackGeneration),
+          );
           return;
         }
       }
@@ -752,7 +1287,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         _useWebView = false;
         _webFailed = false;
       });
-      unawaited(_discoverHlsQualities(valid, session));
+      unawaited(_discoverHlsQualities(valid, session, _playbackGeneration));
     } finally {
       if (_pendingExtractionSession == session) {
         _pendingExtractionSession = null;
@@ -775,13 +1310,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (mounted) {
       setState(() {
         _directFallbackSource = null;
-        _webFailed = false;
+        _webFailed = _sourceType == VideoSourceType.picacg;
       });
     }
   }
 
   Future<void> _openExternal() async {
-    final uri = safeRemoteHttpUri(_fullUrl);
+    final targetUrl = _fullUrl;
+    final uri = targetUrl.isEmpty ? null : safeRemoteHttpUri(targetUrl);
     if (uri == null || !await _isRemoteUriAllowed(uri)) {
       _showLaunchError();
       return;
@@ -1715,18 +2251,24 @@ bool isTrustedJmPlaybackHost(String rawHost) {
   });
 }
 
-Future<bool> isJmPlaybackRemoteUriAllowed(
+Future<bool> isPlaybackRemoteUriAllowed(
   Uri uri, {
+  bool trustJmHosts = false,
   RemoteVideoUriChecker? dnsChecker,
 }) async {
   if (!isPublicRemoteHttpUri(uri)) return false;
-  // These hosts are returned by the authenticated JM API/page itself. Do not
-  // make playback depend on a best-effort client DNS lookup: iOS networking
-  // can temporarily report a lookup failure while AVPlayer/WKWebView can
-  // resolve the same HTTPS host normally.
-  if (isTrustedJmPlaybackHost(uri.host)) return true;
+  if (trustJmHosts && isTrustedJmPlaybackHost(uri.host)) return true;
   return (dnsChecker ?? isResolvedPublicHttpUri)(uri);
 }
+
+Future<bool> isJmPlaybackRemoteUriAllowed(
+  Uri uri, {
+  RemoteVideoUriChecker? dnsChecker,
+}) => isPlaybackRemoteUriAllowed(
+  uri,
+  trustJmHosts: true,
+  dnsChecker: dnsChecker,
+);
 
 Future<bool> isResolvedPublicHttpUri(Uri uri) async {
   if (!isPublicRemoteHttpUri(uri)) return false;

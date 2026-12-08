@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:go_router/go_router.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'comic_source/built_in/registrar.dart';
 import 'comic_source/comic_source.dart';
@@ -17,6 +18,7 @@ import 'foundation/download_manager.dart';
 import 'foundation/app_data.dart';
 import 'foundation/log.dart';
 import 'foundation/tag_translator.dart';
+import 'network/video/video_source_models.dart';
 import 'theme/app_theme.dart';
 import 'views/auth/login_page.dart';
 import 'views/auth/nhentai_verify_page.dart';
@@ -51,6 +53,7 @@ import 'views/video/video_player_page.dart';
 Future<void> main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+  MediaKit.ensureInitialized();
   try {
     await Log.initialize();
     FlutterError.onError = (details) {
@@ -146,14 +149,28 @@ final appRouter = GoRouter(
       path: '/image-search',
       builder: (context, state) => const ImageSearchPage(),
     ),
-    GoRoute(path: '/video', builder: (context, state) => const VideoPage()),
+    GoRoute(
+      path: '/video',
+      builder: (context, state) => VideoPage(
+        initialSource: VideoSourceType.fromKey(
+          state.uri.queryParameters['source'],
+        ),
+      ),
+    ),
     GoRoute(
       path: '/video/player/:id',
       builder: (context, state) => VideoPlayerPage(
         videoId: state.pathParameters['id']!,
+        sourceKey: state.uri.queryParameters['source'] ?? 'jm',
         videoType: state.uri.queryParameters['videoType'] ?? '',
         initialTitle: state.uri.queryParameters['title'] ?? '',
         initialBacklink: state.uri.queryParameters['backlink'] ?? '',
+        initialLineIndex: int.tryParse(
+          state.uri.queryParameters['line'] ?? '',
+        ),
+        initialEpisodeIndex: int.tryParse(
+          state.uri.queryParameters['ep'] ?? '',
+        ),
       ),
     ),
     GoRoute(

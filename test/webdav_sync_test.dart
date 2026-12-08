@@ -76,6 +76,26 @@ void main() {
           556677,
         ],
       );
+      source.execute(
+        '''
+        INSERT INTO video_history
+          (source_key, video_id, title, cover_url, line_index, episode_index,
+           episode_name, position_ms, duration_ms, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        <Object?>[
+          'picacg',
+          '170864',
+          '镀金时代 第四季',
+          'https://img.test/vod.webp',
+          1,
+          3,
+          '第4集',
+          95000,
+          2400000,
+          778899,
+        ],
+      );
 
       final archive = exportBackupArchive(source);
       importBackupArchive(target, archive);
@@ -121,6 +141,18 @@ void main() {
         'page_index': 4,
         'image_url': 'https://img.test/page4.jpg',
         'created_at': 556677,
+      });
+      expect(_row(target, 'video_history'), <String, Object?>{
+        'source_key': 'picacg',
+        'video_id': '170864',
+        'title': '镀金时代 第四季',
+        'cover_url': 'https://img.test/vod.webp',
+        'line_index': 1,
+        'episode_index': 3,
+        'episode_name': '第4集',
+        'position_ms': 95000,
+        'duration_ms': 2400000,
+        'updated_at': 778899,
       });
     });
 

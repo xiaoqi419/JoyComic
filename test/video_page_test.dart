@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:joycomic/database/joy_database.dart';
+import 'package:joycomic/database/video_history_helper.dart';
 import 'package:joycomic/network/jm/jm_video_models.dart';
 import 'package:joycomic/network/res.dart';
+import 'package:joycomic/network/video/video_source_models.dart';
 import 'package:joycomic/views/video/video_page.dart';
 import 'package:joycomic/views/video/video_player_page.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -1304,5 +1308,215 @@ void main() {
 
     expect(find.text('First Video'), findsOneWidget);
     expect(find.byKey(const Key('video-load-more')), findsNothing);
+  });
+
+  testWidgets('VideoPage switches to PicACG MacCMS, filters all categories, and opens player', (
+    tester,
+  ) async {
+    final macRequests = <String>[];
+    String? pushedRoute;
+
+    final categories = <VideoCategory>[
+      const VideoCategory(id: '30', parentId: '0', name: '连续剧'),
+      const VideoCategory(id: '32', parentId: '30', name: '欧美剧'),
+      const VideoCategory(id: '4', parentId: '0', name: '动漫'),
+    ];
+
+    Future<Res<({List<JmVideoItem> items, int total})>> jmLoader({
+      int page = 1,
+      String videoType = '',
+      String searchQuery = '',
+      String subCategory = '',
+    }) async =>
+        Res((
+          items: <JmVideoItem>[
+            JmVideoItem(
+              id: 'jm-1',
+              title: 'JM Default Item',
+              photo: '',
+              tags: const <String>[],
+              backlink: '',
+              videoType: 'movie',
+            ),
+          ],
+          total: 1,
+        ));
+
+    Future<
+      Res<
+        ({
+          List<UnifiedVideoItem> items,
+          int total,
+          List<VideoCategory> categories,
+        })
+      >
+    >
+    macCmsLoader({
+      int page = 1,
+      String typeId = '',
+      String searchQuery = '',
+    }) async {
+      macRequests.add('$page|$typeId|$searchQuery');
+      return Res((
+        items: <UnifiedVideoItem>[
+          UnifiedVideoItem(
+            source: VideoSourceType.picacg,
+            id: '170864',
+            title: typeId == '32' ? '镀金时代 第四季 (欧美剧)' : '最新精选视频',
+            coverUrl: '',
+            remarks: '更新至第6集',
+          ),
+        ],
+        total: 1,
+        categories: categories,
+      ));
+    }
+
+    final router = GoRouter(
+      routes: <RouteBase>[
+        GoRoute(
+          path: '/',
+          builder: (_, __) => VideoPage(
+            loader: jmLoader,
+            macCmsLoader: macCmsLoader,
+          ),
+        ),
+        GoRoute(
+          path: '/video/player/:id',
+          builder: (_, state) {
+            pushedRoute = state.uri.toString();
+            return Text('player:${state.pathParameters['id']}');
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    expect(find.text('JM Default Item'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('video-source-picacg')));
+    await tester.pumpAndSettle();
+
+    expect(macRequests, contains('1||'));
+    expect(find.text('最新精选视频'), findsOneWidget);
+    expect(find.byKey(const Key('maccms-cat-all')), findsOneWidget);
+    expect(find.byKey(const Key('maccms-all-categories-btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('maccms-all-categories-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('maccms-sheet-cat-32')));
+    await tester.pumpAndSettle();
+
+    expect(macRequests, contains('1|32|'));
+    expect(find.text('镀金时代 第四季 (欧美剧)'), findsOneWidget);
+
+    await tester.tap(find.text('镀金时代 第四季 (欧美剧)'));
+    await tester.pumpAndSettle();
+    expect(pushedRoute, contains('/video/player/170864'));
+    expect(pushedRoute, contains('source=picacg'));
+  });
+
+  testWidgets('VideoPlayerPage for picacg supports line/episode switching and resumes history', (
+    tester,
+  ) async {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    JoyDatabase.migrateCore(db);
+    final history = VideoHistoryHelper(db);
+    history.upsert(
+      const VideoHistoryRecord(
+        sourceKey: 'picacg',
+        videoId: '170864',
+        title: '镀金时代 第四季',
+        lineIndex: 0,
+        episodeIndex: 1,
+        episodeName: '第2集',
+        positionMs: 12000,
+        durationMs: 100000,
+        updatedAt: 1000,
+      ),
+    );
+
+    final seenSources = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: '170864',
+          sourceKey: 'picacg',
+          historyHelper: history,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: '170864',
+              title: '镀金时代 第四季',
+              description: '简介测试',
+              coverUrl: '',
+              remarks: '更新至第6集',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'bfzym3u8',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://cdn.example/line1/1.m3u8',
+                      index: 0,
+                    ),
+                    VideoPlayEpisode(
+                      name: '第2集',
+                      url: 'https://cdn.example/line1/2.m3u8',
+                      index: 1,
+                    ),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'lzm3u8',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://cdn.example/line2/1.m3u8',
+                      index: 0,
+                    ),
+                    VideoPlayEpisode(
+                      name: '第2集',
+                      url: 'https://cdn.example/line2/2.m3u8',
+                      index: 1,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          directPlayerBuilder: (_, source, __) {
+            seenSources.add(source);
+            return Text('player:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(seenSources.last, 'https://cdn.example/line1/2.m3u8');
+    expect(find.byKey(const Key('video-line-0')), findsOneWidget);
+    expect(find.byKey(const Key('video-line-1')), findsOneWidget);
+    expect(find.byKey(const Key('video-ep-0')), findsOneWidget);
+    expect(find.byKey(const Key('video-ep-1')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('video-line-1')));
+    await tester.tap(find.byKey(const Key('video-line-1')));
+    await tester.pumpAndSettle();
+    expect(seenSources.last, 'https://cdn.example/line2/2.m3u8');
+
+    await tester.ensureVisible(find.byKey(const Key('video-ep-0')));
+    await tester.tap(find.byKey(const Key('video-ep-0')));
+    await tester.pumpAndSettle();
+    expect(seenSources.last, 'https://cdn.example/line2/1.m3u8');
+
+    final updated = history.find('picacg', '170864');
+    expect(updated, isNotNull);
+    expect(updated!.lineIndex, 1);
+    expect(updated.episodeIndex, 0);
   });
 }

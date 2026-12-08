@@ -1,0 +1,156 @@
+/// Unified video source models shared by JM and PicACG MacCMS providers.
+library;
+
+enum VideoSourceType {
+  jm('jm', '禁漫'),
+  picacg('picacg', '哔咔动漫');
+
+  const VideoSourceType(this.key, this.label);
+
+  final String key;
+  final String label;
+
+  static VideoSourceType fromKey(String? raw) {
+    final normalized = raw?.trim().toLowerCase() ?? '';
+    for (final value in VideoSourceType.values) {
+      if (value.key == normalized) return value;
+    }
+    return VideoSourceType.jm;
+  }
+}
+
+class VideoCategory {
+  const VideoCategory({
+    required this.id,
+    required this.parentId,
+    required this.name,
+  });
+
+  final String id;
+  final String parentId;
+  final String name;
+
+  bool get isTopLevel => parentId.isEmpty || parentId == '0';
+}
+
+class VideoPlayEpisode {
+  const VideoPlayEpisode({
+    required this.name,
+    required this.url,
+    required this.index,
+  });
+
+  final String name;
+  final String url;
+  final int index;
+}
+
+class VideoPlayLine {
+  VideoPlayLine({
+    required this.name,
+    required List<VideoPlayEpisode> episodes,
+  }) : episodes = List<VideoPlayEpisode>.unmodifiable(episodes);
+
+  final String name;
+  final List<VideoPlayEpisode> episodes;
+}
+
+class UnifiedVideoItem {
+  UnifiedVideoItem({
+    required this.source,
+    required this.id,
+    required this.title,
+    required this.coverUrl,
+    this.subtitle = '',
+    this.remarks = '',
+    this.videoType = '',
+    this.backlink = '',
+    List<String> tags = const <String>[],
+  }) : tags = List<String>.unmodifiable(tags);
+
+  final VideoSourceType source;
+  final String id;
+  final String title;
+  final String coverUrl;
+  final String subtitle;
+  final String remarks;
+  final String videoType;
+  final String backlink;
+  final List<String> tags;
+}
+
+class UnifiedVideoDetail {
+  UnifiedVideoDetail({
+    required this.source,
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.coverUrl,
+    required List<VideoPlayLine> lines,
+    this.remarks = '',
+    this.year = '',
+    this.area = '',
+    this.lang = '',
+    this.actor = '',
+    this.director = '',
+    this.duration = '',
+    this.fullUrl = '',
+    this.backlink = '',
+    List<String> tags = const <String>[],
+    List<UnifiedVideoItem> relatedVideos = const <UnifiedVideoItem>[],
+  }) : lines = List<VideoPlayLine>.unmodifiable(lines),
+       tags = List<String>.unmodifiable(tags),
+       relatedVideos = List<UnifiedVideoItem>.unmodifiable(relatedVideos);
+
+  final VideoSourceType source;
+  final String id;
+  final String title;
+  final String description;
+  final String coverUrl;
+  final List<VideoPlayLine> lines;
+  final String remarks;
+  final String year;
+  final String area;
+  final String lang;
+  final String actor;
+  final String director;
+  final String duration;
+  final String fullUrl;
+  final String backlink;
+  final List<String> tags;
+  final List<UnifiedVideoItem> relatedVideos;
+
+  bool get hasPlayableSource =>
+      lines.any((line) => line.episodes.isNotEmpty);
+
+  /// Resolves a clamped `(lineIndex, episodeIndex, episode)` tuple.
+  ({int lineIndex, int episodeIndex, VideoPlayEpisode? episode}) resolveEpisode({
+    int lineIndex = 0,
+    int episodeIndex = 0,
+  }) {
+    if (lines.isEmpty) {
+      return (lineIndex: 0, episodeIndex: 0, episode: null);
+    }
+    final safeLine = lineIndex.clamp(0, lines.length - 1);
+    final episodes = lines[safeLine].episodes;
+    if (episodes.isEmpty) {
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].episodes.isNotEmpty) {
+          final safeEp = episodeIndex.clamp(0, lines[i].episodes.length - 1);
+          return (
+            lineIndex: i,
+            episodeIndex: safeEp,
+            episode: lines[i].episodes[safeEp],
+          );
+        }
+      }
+      return (lineIndex: safeLine, episodeIndex: 0, episode: null);
+    }
+    final safeEp = episodeIndex.clamp(0, episodes.length - 1);
+    return (
+      lineIndex: safeLine,
+      episodeIndex: safeEp,
+      episode: episodes[safeEp],
+    );
+  }
+}

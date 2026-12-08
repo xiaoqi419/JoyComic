@@ -35,7 +35,7 @@ class JoyDatabase {
   static final JoyDatabase instance = JoyDatabase._();
 
   /// 核心库当前 schema 版本。
-  static const int coreSchemaVersion = 2;
+  static const int coreSchemaVersion = 3;
 
   final DatabaseDirectoryProvider _databaseDirectory;
   final DatabaseOpener _openDatabase;
@@ -127,6 +127,7 @@ class JoyDatabase {
       _migrateFavoriteFolders(db);
       _migrateImageFavorites(db);
       _migrateReadRecords(db);
+      _migrateVideoHistory(db);
 
       db.execute('''
         CREATE TABLE IF NOT EXISTS image_sizes (
@@ -410,6 +411,88 @@ class JoyDatabase {
         PRIMARY KEY (source_key, comic_id)
       )
     ''');
+  }
+
+  static void _migrateVideoHistory(Database db) {
+    if (_tableExists(db, 'video_history')) {
+      final columns = _columnNames(db, 'video_history');
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'title',
+        definition: "TEXT NOT NULL DEFAULT ''",
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'cover_url',
+        definition: "TEXT NOT NULL DEFAULT ''",
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'line_index',
+        definition: 'INTEGER NOT NULL DEFAULT 0',
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'episode_index',
+        definition: 'INTEGER NOT NULL DEFAULT 0',
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'episode_name',
+        definition: "TEXT NOT NULL DEFAULT ''",
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'position_ms',
+        definition: 'INTEGER NOT NULL DEFAULT 0',
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'duration_ms',
+        definition: 'INTEGER NOT NULL DEFAULT 0',
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'updated_at',
+        definition: 'INTEGER NOT NULL DEFAULT 0',
+      );
+    } else {
+      db.execute('''
+        CREATE TABLE video_history (
+          source_key TEXT NOT NULL,
+          video_id TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          cover_url TEXT NOT NULL DEFAULT '',
+          line_index INTEGER NOT NULL DEFAULT 0,
+          episode_index INTEGER NOT NULL DEFAULT 0,
+          episode_name TEXT NOT NULL DEFAULT '',
+          position_ms INTEGER NOT NULL DEFAULT 0,
+          duration_ms INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (source_key, video_id)
+        )
+      ''');
+    }
+    db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_video_history_updated_at '
+      'ON video_history(updated_at DESC)',
+    );
   }
 
   static bool _tableExists(Database db, String table) {

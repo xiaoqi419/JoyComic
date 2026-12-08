@@ -118,6 +118,31 @@ Archive exportBackupArchive(Database database) {
         )
         .toList(),
   );
+  _addJsonFile(
+    archive,
+    'video_history.json',
+    database
+        .select('''
+          SELECT source_key, video_id, title, cover_url, line_index,
+                 episode_index, episode_name, position_ms, duration_ms, updated_at
+          FROM video_history
+          ''')
+        .map(
+          (row) => <String, Object?>{
+            'source_key': row['source_key'],
+            'video_id': row['video_id'],
+            'title': row['title'],
+            'cover_url': row['cover_url'],
+            'line_index': row['line_index'],
+            'episode_index': row['episode_index'],
+            'episode_name': row['episode_name'],
+            'position_ms': row['position_ms'],
+            'duration_ms': row['duration_ms'],
+            'updated_at': row['updated_at'],
+          },
+        )
+        .toList(),
+  );
   return archive;
 }
 
@@ -247,6 +272,31 @@ void _importBackupFile(Database database, String name, String content) {
           _intValue(item, 'page_index'),
           _stringValue(item, 'image_url'),
           _intValue(item, 'created_at'),
+        ],
+      );
+    }
+    return;
+  }
+  if (name == 'video_history.json') {
+    for (final item in _decodeBackupRows(name, content)) {
+      database.execute(
+        '''
+        INSERT OR REPLACE INTO video_history
+          (source_key, video_id, title, cover_url, line_index, episode_index,
+           episode_name, position_ms, duration_ms, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        <Object?>[
+          _stringValue(item, 'source_key'),
+          _stringValue(item, 'video_id'),
+          _stringValue(item, 'title'),
+          _stringValue(item, 'cover_url'),
+          _intValue(item, 'line_index'),
+          _intValue(item, 'episode_index'),
+          _stringValue(item, 'episode_name'),
+          _intValue(item, 'position_ms'),
+          _intValue(item, 'duration_ms'),
+          _intValue(item, 'updated_at'),
         ],
       );
     }
