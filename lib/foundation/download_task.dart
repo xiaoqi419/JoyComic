@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
@@ -189,3 +190,55 @@ class DownloadTask {
 
 /// Backwards-compatible name used by the original download page.
 typedef DownloadItem = DownloadTask;
+
+/// Returns whether leading file bytes look like an HTML/XML error page rather
+/// than an encoded image payload.
+bool looksLikeOfflineMarkupError(List<int> headerBytes) {
+  if (headerBytes.isEmpty) return true;
+  final prefix = String.fromCharCodes(headerBytes).trimLeft().toLowerCase();
+  return prefix.startsWith('<!doctype') ||
+      prefix.startsWith('<html') ||
+      prefix.startsWith('<?xml') ||
+      prefix.startsWith('<head') ||
+      prefix.startsWith('<body') ||
+      prefix.startsWith('<script');
+}
+
+/// Synchronously checks whether [file] exists, is non-empty, and does not begin
+/// with HTML/XML markup.
+bool isUsableOfflinePageFileSync(File file) {
+  try {
+    if (!file.existsSync()) return false;
+    final length = file.lengthSync();
+    if (length <= 0) return false;
+    final headerLength = length < 64 ? length : 64;
+    final raf = file.openSync();
+    try {
+      final headerBytes = raf.readSync(headerLength);
+      return !looksLikeOfflineMarkupError(headerBytes);
+    } finally {
+      raf.closeSync();
+    }
+  } on FileSystemException {
+    return false;
+  }
+}
+
+/// Asynchronously checks whether [file] exists, is non-empty, and does not
+/// begin with HTML/XML markup.
+Future<bool> isUsableOfflinePageFile(File file) async {
+  try {
+    if (!await file.exists()) return false;
+    final length = await file.length();
+    if (length <= 0) return false;
+    final headerLength = length < 64 ? length : 64;
+    final headerBytes = <int>[];
+    await for (final chunk in file.openRead(0, headerLength)) {
+      headerBytes.addAll(chunk);
+      if (headerBytes.length >= headerLength) break;
+    }
+    return !looksLikeOfflineMarkupError(headerBytes);
+  } on FileSystemException {
+    return false;
+  }
+}

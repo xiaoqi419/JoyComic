@@ -58,31 +58,56 @@ Future<void> showChapterDownloadSheet(
                       viewModel.data!.info.comicId,
                       chapter.id,
                     );
+                    if (task == null) {
+                      return ListTile(
+                        title: Text(chapter.title),
+                        subtitle: const Text('未加入队列'),
+                        leading: Icon(
+                          Icons.download_outlined,
+                          color: context.colorScheme.primary,
+                        ),
+                        trailing: _DownloadAction(
+                          viewModel: viewModel,
+                          chapter: chapter,
+                          task: null,
+                          isOfflineReady: false,
+                        ),
+                      );
+                    }
+                    final isCompleted =
+                        task.status == DownloadStatus.completed;
+                    final isOfflineReady =
+                        isCompleted &&
+                        inspectOfflineDownloadFiles(task).isComplete;
+                    final repairTaskId = task.id;
                     return ListTile(
                       title: Text(chapter.title),
-                      subtitle: task == null
-                          ? const Text('未加入队列')
-                          : Text(_downloadStatusLabel(task)),
+                      subtitle: Text(_downloadStatusLabel(task, isOfflineReady)),
                       leading: Icon(
-                        task?.status == DownloadStatus.completed
+                        isOfflineReady
                             ? Icons.check_circle_rounded
-                            : task == null
-                            ? Icons.download_outlined
+                            : isCompleted
+                            ? Icons.warning_amber_rounded
                             : Icons.downloading_rounded,
-                        color: task?.status == DownloadStatus.completed
+                        color: isOfflineReady
                             ? context.successColor
+                            : isCompleted
+                            ? context.colorScheme.error
                             : context.colorScheme.primary,
                       ),
                       trailing: _DownloadAction(
                         viewModel: viewModel,
                         chapter: chapter,
                         task: task,
+                        isOfflineReady: isOfflineReady,
                       ),
-                      onTap: task?.status == DownloadStatus.completed
+                      onTap: isOfflineReady
                           ? () => context.push(
                               '/reader',
-                              extra: ComicState.fromDownload(task!),
+                              extra: ComicState.fromDownload(task),
                             )
+                          : (isCompleted && repairTaskId != null)
+                          ? () => DownloadManager.instance.repair(repairTaskId)
                           : null,
                     );
                   },
@@ -130,11 +155,13 @@ class _DownloadAction extends StatelessWidget {
     required this.viewModel,
     required this.chapter,
     required this.task,
+    required this.isOfflineReady,
   });
 
   final DetailViewModel viewModel;
   final ComicChapter chapter;
   final DownloadTask? task;
+  final bool isOfflineReady;
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +191,15 @@ class _DownloadAction extends StatelessWidget {
         ),
         onPressed: () => DownloadManager.instance.resume(task!.id!),
       ),
-      DownloadStatus.completed => const Icon(Icons.menu_book_rounded),
+      DownloadStatus.completed => isOfflineReady
+          ? const Icon(Icons.menu_book_rounded)
+          : IconButton(
+              tooltip: '补下',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: task!.id == null
+                  ? null
+                  : () => DownloadManager.instance.repair(task!.id!),
+            ),
       DownloadStatus.pending => const SizedBox(
         width: 22,
         height: 22,
@@ -174,13 +209,13 @@ class _DownloadAction extends StatelessWidget {
   }
 }
 
-String _downloadStatusLabel(DownloadTask task) {
+String _downloadStatusLabel(DownloadTask task, bool isOfflineReady) {
   final pages = '${task.completedCount}/${task.pageUrls.length} 页';
   return switch (task.status) {
     DownloadStatus.pending => '等待下载',
     DownloadStatus.downloading => '下载中 · $pages',
     DownloadStatus.paused => '已暂停 · $pages',
-    DownloadStatus.completed => '已完成 · 点击离线阅读',
+    DownloadStatus.completed => isOfflineReady ? '已完成 · 点击离线阅读' : '离线缺页或损坏 · 点击补下',
     DownloadStatus.failed => '失败 · ${task.errorMessage ?? '可重试'}',
   };
 }

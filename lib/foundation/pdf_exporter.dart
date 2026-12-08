@@ -118,12 +118,20 @@ Future<File> exportDownloadTaskToPdf(
 
   final files = <File>[];
   final seen = <String>{};
+  var missingExpected = false;
   for (var i = 0; i < task.pageUrls.length; i++) {
     final candidate = File(
       p.join(dirPath, DownloadTask.pageFileName(i, task.pageUrls[i])),
     );
-    if (await candidate.exists() && seen.add(p.normalize(candidate.path))) {
-      files.add(candidate);
+    if (await candidate.exists()) {
+      if (!await isUsableOfflinePageFile(candidate)) {
+        throw StateError('本地离线文件不完整或已损坏，请先补下后再导出 PDF');
+      }
+      if (seen.add(p.normalize(candidate.path))) {
+        files.add(candidate);
+      }
+    } else {
+      missingExpected = true;
     }
   }
 
@@ -133,11 +141,21 @@ Future<File> exportDownloadTaskToPdf(
     for (final entity in entries) {
       if (entity is! File) continue;
       final ext = p.extension(entity.path).toLowerCase();
-      if (_imageExtensions.contains(ext) &&
-          seen.add(p.normalize(entity.path))) {
+      if (!_imageExtensions.contains(ext)) continue;
+      if (!await isUsableOfflinePageFile(entity)) {
+        throw StateError('本地离线文件不完整或已损坏，请先补下后再导出 PDF');
+      }
+      if (seen.add(p.normalize(entity.path))) {
         files.add(entity);
       }
     }
+  } else if (missingExpected) {
+    throw StateError('本地离线文件不完整或已损坏，请先补下后再导出 PDF');
+  }
+
+  if (files.isEmpty ||
+      (task.pageUrls.isNotEmpty && files.length < task.pageUrls.length)) {
+    throw StateError('本地离线文件不完整或已损坏，请先补下后再导出 PDF');
   }
 
   final targetDir = outputDirectory ?? await getTemporaryDirectory();

@@ -123,15 +123,44 @@ class UnifiedVideoDetail {
   bool get hasPlayableSource =>
       lines.any((line) => line.episodes.isNotEmpty);
 
-  /// Resolves a clamped `(lineIndex, episodeIndex, episode)` tuple.
+  /// Resolves a `(lineIndex, episodeIndex, episode)` tuple.
+  /// When [episodeName] is provided, matches by normalized episode name on
+  /// [lineIndex] first, then across other lines before falling back to index.
   ({int lineIndex, int episodeIndex, VideoPlayEpisode? episode}) resolveEpisode({
     int lineIndex = 0,
     int episodeIndex = 0,
+    String? episodeName,
   }) {
     if (lines.isEmpty) {
       return (lineIndex: 0, episodeIndex: 0, episode: null);
     }
     final safeLine = lineIndex.clamp(0, lines.length - 1);
+    final cleanName = episodeName?.trim().toLowerCase() ?? '';
+    if (cleanName.isNotEmpty) {
+      final preferredEpisodes = lines[safeLine].episodes;
+      for (var i = 0; i < preferredEpisodes.length; i++) {
+        if (preferredEpisodes[i].name.trim().toLowerCase() == cleanName) {
+          return (
+            lineIndex: safeLine,
+            episodeIndex: i,
+            episode: preferredEpisodes[i],
+          );
+        }
+      }
+      for (var li = 0; li < lines.length; li++) {
+        if (li == safeLine) continue;
+        final eps = lines[li].episodes;
+        for (var ei = 0; ei < eps.length; ei++) {
+          if (eps[ei].name.trim().toLowerCase() == cleanName) {
+            return (
+              lineIndex: li,
+              episodeIndex: ei,
+              episode: eps[ei],
+            );
+          }
+        }
+      }
+    }
     final episodes = lines[safeLine].episodes;
     if (episodes.isEmpty) {
       for (var i = 0; i < lines.length; i++) {

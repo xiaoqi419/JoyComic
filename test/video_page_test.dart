@@ -1828,9 +1828,297 @@ void main() {
 
     expect(receivedInitialPosition, Duration.zero);
     final saved = history.find('picacg', 'b06-check')!;
-    expect(saved.episodeIndex, 1);
-    expect(saved.episodeName, '第2集');
-    expect(saved.positionMs, 0);
+    expect(saved.episodeIndex, 2);
+    expect(saved.episodeName, '第3集');
+    expect(saved.positionMs, 120000);
+  });
+
+  testWidgets('VideoPlayerPage skips line whose episode at same index has different name (B-05)', (
+    tester,
+  ) async {
+    final seenSources = <String>[];
+    VoidCallback? triggerFailure;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b05-reordered-skip',
+          sourceKey: 'picacg',
+          initialLineIndex: 0,
+          initialEpisodeIndex: 1,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b05-reordered-skip',
+              title: 'B05 Strict Episode Match',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'LineA',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://a.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第2集', url: 'https://a.example/2.m3u8', index: 1),
+                    VideoPlayEpisode(name: '第3集', url: 'https://a.example/3.m3u8', index: 2),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineB_MissingEp2',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://b.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第3集', url: 'https://b.example/3.m3u8', index: 1),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineC_HasEp2',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第2集', url: 'https://c.example/2.m3u8', index: 0),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          directPlayerBuilder: (_, source, onFailure) {
+            seenSources.add(source);
+            triggerFailure = onFailure;
+            return Text('player:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenSources, <String>['https://a.example/2.m3u8']);
+
+    triggerFailure!();
+    await tester.pumpAndSettle();
+
+    expect(seenSources.last, 'https://c.example/2.m3u8');
+    expect(seenSources, isNot(contains('https://b.example/3.m3u8')));
+  });
+
+  testWidgets('VideoPlayerPage manual line switch matches episode by name and prompts when missing (B-05)', (
+    tester,
+  ) async {
+    final seenCalls = <({String source, Duration initialPos})>[];
+    void Function(String mediaKey, Duration position, Duration duration)? reportProgress;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b05-manual-switch',
+          sourceKey: 'picacg',
+          initialLineIndex: 0,
+          initialEpisodeIndex: 1,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b05-manual-switch',
+              title: 'B05 Manual Line Switch',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'LineA',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://a.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第2集', url: 'https://a.example/2.m3u8', index: 1),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineB_Swapped',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第2集', url: 'https://b.example/2.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第1集', url: 'https://b.example/1.m3u8', index: 1),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineC_NoEp2',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://c.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第3集', url: 'https://c.example/3.m3u8', index: 1),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (
+            _,
+            source,
+            mediaKey,
+            initialPos,
+            onProgress,
+            __,
+            ___,
+          ) {
+            seenCalls.add((source: source, initialPos: initialPos));
+            reportProgress = onProgress;
+            return Text('mk:$source:$mediaKey');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenCalls.last.source, 'https://a.example/2.m3u8');
+
+    reportProgress!(
+      '0:1',
+      const Duration(seconds: 75),
+      const Duration(minutes: 5),
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('video-line-1')));
+    await tester.pumpAndSettle();
+
+    expect(seenCalls.last.source, 'https://b.example/2.m3u8');
+    expect(seenCalls.last.initialPos, const Duration(seconds: 75));
+
+    await tester.tap(find.byKey(const ValueKey<String>('video-line-2')));
+    await tester.pumpAndSettle();
+
+    // Does not silently switch to LineC 第1集/第3集; shows episode picker sheet instead.
+    expect(seenCalls.last.source, 'https://b.example/2.m3u8');
+    expect(find.textContaining('未找到「第2集」'), findsOneWidget);
+  });
+
+  testWidgets('VideoPlayerPage resumes by episode name across reordered episode lists (B-06)', (
+    tester,
+  ) async {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    JoyDatabase.migrateCore(db);
+    final history = VideoHistoryHelper(db);
+    history.upsert(
+      const VideoHistoryRecord(
+        sourceKey: 'picacg',
+        videoId: 'b06-reordered',
+        title: 'B06 Reordered',
+        lineIndex: 0,
+        episodeIndex: 1,
+        episodeName: '第2集',
+        positionMs: 120000,
+        durationMs: 240000,
+        updatedAt: 1000,
+      ),
+    );
+
+    String? receivedSource;
+    Duration? receivedInitialPosition;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b06-reordered',
+          sourceKey: 'picacg',
+          historyHelper: history,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b06-reordered',
+              title: 'B06 Reordered',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'main',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第2集', url: 'https://cdn.example/2.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第1集', url: 'https://cdn.example/1.m3u8', index: 1),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (_, source, __, initialPos, ___, ____, _____) {
+            receivedSource = source;
+            receivedInitialPosition = initialPos;
+            return const Text('mk');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(receivedSource, 'https://cdn.example/2.m3u8');
+    expect(receivedInitialPosition, const Duration(milliseconds: 120000));
+  });
+
+  testWidgets('VideoPlayerPage preserves playback position and history on automatic same-episode line failover', (
+    tester,
+  ) async {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    JoyDatabase.migrateCore(db);
+    final history = VideoHistoryHelper(db);
+
+    final seenCalls = <({String source, Duration initialPos})>[];
+    void Function(String mediaKey, Duration position, Duration duration)? reportProgress;
+    VoidCallback? triggerFailure;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'failover-pos-keep',
+          sourceKey: 'picacg',
+          historyHelper: history,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'failover-pos-keep',
+              title: 'Failover Pos Keep',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'LineA',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://a.example/1.m3u8', index: 0),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineB',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://b.example/1.m3u8', index: 0),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (
+            _,
+            source,
+            __,
+            initialPos,
+            onProgress,
+            ___,
+            onFailure,
+          ) {
+            seenCalls.add((source: source, initialPos: initialPos));
+            reportProgress = onProgress;
+            triggerFailure = onFailure;
+            return Text('mk:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenCalls.last.source, 'https://a.example/1.m3u8');
+
+    reportProgress!(
+      '0:0',
+      const Duration(minutes: 2),
+      const Duration(minutes: 10),
+    );
+    triggerFailure!();
+    await tester.pumpAndSettle();
+
+    expect(seenCalls.last.source, 'https://b.example/1.m3u8');
+    expect(seenCalls.last.initialPos, const Duration(minutes: 2));
+    final saved = history.find('picacg', 'failover-pos-keep')!;
+    expect(saved.lineIndex, 1);
+    expect(saved.episodeIndex, 0);
+    expect(saved.positionMs, 120000);
   });
 
   testWidgets('VideoPlayerPage preserves exact player State identity across fullscreen transitions (B-02)', (

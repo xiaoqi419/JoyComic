@@ -759,25 +759,8 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
 
   /// Validates that an offline page file exists, is non-empty, and is not an
   /// HTML/XML error response stored as an image.
-  static Future<bool> isUsablePageFile(File file) async {
-    if (!await file.exists()) return false;
-    final length = await file.length();
-    if (length <= 0) return false;
-    final headerBytes = <int>[];
-    await for (final chunk in file.openRead(0, length < 32 ? length : 32)) {
-      headerBytes.addAll(chunk);
-      if (headerBytes.length >= 32) break;
-    }
-    return !_looksLikeMarkupError(headerBytes);
-  }
-
-  static bool _looksLikeMarkupError(List<int> bytes) {
-    if (bytes.isEmpty) return true;
-    final prefix = String.fromCharCodes(bytes).trimLeft().toLowerCase();
-    return prefix.startsWith('<!doctype') ||
-        prefix.startsWith('<html') ||
-        prefix.startsWith('<?xml');
-  }
+  static Future<bool> isUsablePageFile(File file) =>
+      isUsableOfflinePageFile(file);
 
   static Future<int> _contiguousPageCount(
     Directory directory,

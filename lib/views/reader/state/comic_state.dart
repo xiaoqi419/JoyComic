@@ -82,7 +82,7 @@ OfflineDownloadIntegrity inspectOfflineDownloadFiles(DownloadTask task) {
     final file = File(path);
     if (!file.existsSync()) {
       missing++;
-    } else if (file.lengthSync() <= 0) {
+    } else if (!isUsableOfflinePageFileSync(file)) {
       empty++;
     }
   }

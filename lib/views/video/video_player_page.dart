@@ -264,6 +264,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   int _selectedLineIndex = 0;
   int _selectedEpisodeIndex = 0;
   Duration _resumePosition = Duration.zero;
+  Duration _lastDuration = Duration.zero;
   String? _approvedDirectSource;
   final GlobalKey _playerWidgetKey = GlobalKey();
 
@@ -485,24 +486,33 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       var resolvedEp = 0;
       var resumePos = Duration.zero;
 
+      final preferSavedHistory =
+          widget.initialLineIndex == null &&
+          widget.initialEpisodeIndex == null &&
+          savedHistory != null;
+      var matchesSavedHistory = false;
+      var resolvedDuration = Duration.zero;
+
       if (!result.error) {
         final resolved = result.data.resolveEpisode(
           lineIndex: requestedLine,
           episodeIndex: requestedEp,
+          episodeName: preferSavedHistory ? savedHistory.episodeName : null,
         );
         resolvedLine = resolved.lineIndex;
         resolvedEp = resolved.episodeIndex;
-        final matchesSavedHistory =
-            widget.initialLineIndex == null &&
-            widget.initialEpisodeIndex == null &&
-            savedHistory != null &&
-            savedHistory.positionMs > 0 &&
-            resolved.episodeIndex == savedHistory.episodeIndex &&
-            (savedHistory.episodeName.trim().isEmpty ||
-                resolved.episode?.name.trim() ==
-                    savedHistory.episodeName.trim());
-        if (matchesSavedHistory) {
+        final savedEpName = savedHistory?.episodeName.trim().toLowerCase() ?? '';
+        final resolvedEpName = resolved.episode?.name.trim().toLowerCase() ?? '';
+        matchesSavedHistory =
+            preferSavedHistory &&
+            (savedEpName.isNotEmpty
+                ? resolvedEpName == savedEpName
+                : resolved.episodeIndex == savedHistory.episodeIndex);
+        if (matchesSavedHistory && savedHistory.positionMs > 0) {
           resumePos = Duration(milliseconds: savedHistory.positionMs);
+        }
+        if (matchesSavedHistory && savedHistory.durationMs > 0) {
+          resolvedDuration = Duration(milliseconds: savedHistory.durationMs);
         }
         final rawSrc = resolved.episode?.url ?? '';
         final jmPageUrl = _sourceType == VideoSourceType.jm
@@ -544,6 +554,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           _selectedLineIndex = resolvedLine;
           _selectedEpisodeIndex = resolvedEp;
           _resumePosition = resumePos;
+          _lastDuration = resolvedDuration;
           _approvedDirectSource = canPlayDirectly ? directSource?.toString() : null;
           if (!canPlayDirectly && _sourceType == VideoSourceType.picacg) {
             _error = result.data.hasPlayableSource
@@ -556,10 +567,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           }
         }
       });
-      if (!result.error) {
+      final shouldPreserveUnmatchedHistory =
+          preferSavedHistory &&
+          savedHistory.positionMs > 0 &&
+          !matchesSavedHistory;
+      if (!result.error && !shouldPreserveUnmatchedHistory) {
         _saveHistoryRecord(
           position: resumePos,
-          duration: Duration.zero,
+          duration: resolvedDuration,
         );
       }
       if (directSource != null) {
@@ -579,6 +594,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   Future<void> _switchSelection({
     required int lineIndex,
     required int episodeIndex,
+    bool preservePosition = false,
   }) async {
     final detail = _detail;
     if (detail == null) return;
@@ -588,6 +604,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     );
     final episode = resolved.episode;
     if (episode == null) return;
+
+    final nextPosition = preservePosition ? _resumePosition : Duration.zero;
+    final nextDuration = preservePosition ? _lastDuration : Duration.zero;
 
     final loadGen = _loadGeneration;
     final playbackGen = ++_playbackGeneration;
@@ -611,7 +630,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     setState(() {
       _selectedLineIndex = resolved.lineIndex;
       _selectedEpisodeIndex = resolved.episodeIndex;
-      _resumePosition = Duration.zero;
+      _resumePosition = nextPosition;
+      _lastDuration = nextDuration;
       _approvedDirectSource = uri.toString();
       _qualityVariants = const <HlsVariant>[];
       _selectedQualityUri = null;
@@ -621,8 +641,97 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       _webFailed = false;
       _error = null;
     });
-    _saveHistoryRecord(position: Duration.zero, duration: Duration.zero);
+    _saveHistoryRecord(position: nextPosition, duration: nextDuration);
     unawaited(_discoverHlsQualities(uri, loadGen, playbackGen));
+  }
+
+  Future<void> _switchLine(int lineIndex) async {
+    final detail = _detail;
+    if (detail == null ||
+        lineIndex == _selectedLineIndex ||
+        lineIndex < 0 ||
+        lineIndex >= detail.lines.length) {
+      return;
+    }
+    final targetLine = detail.lines[lineIndex];
+    if (targetLine.episodes.isEmpty) return;
+    final currentName = _currentEpisode?.name ?? '';
+    final matchedIndex = matchFallbackEpisodeIndex(
+      targetLine.episodes,
+      currentIndex: _selectedEpisodeIndex,
+      currentName: currentName,
+    );
+    if (matchedIndex != null) {
+      await _switchSelection(
+        lineIndex: lineIndex,
+        episodeIndex: matchedIndex,
+        preservePosition: true,
+      );
+      return;
+    }
+    if (!mounted) return;
+    _showLineEpisodeChoiceSheet(lineIndex);
+  }
+
+  void _showLineEpisodeChoiceSheet(int lineIndex) {
+    final detail = _detail;
+    if (detail == null || lineIndex < 0 || lineIndex >= detail.lines.length) {
+      return;
+    }
+    final targetLine = detail.lines[lineIndex];
+    if (targetLine.episodes.isEmpty) return;
+    final currentName = _currentEpisode?.name.trim() ?? '';
+    final displayCurrent = currentName.isEmpty
+        ? '第${_selectedEpisodeIndex + 1}集'
+        : currentName;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                '线路「${targetLine.name}」未找到「$displayCurrent」，请选择要播放的集数',
+                style: Theme.of(sheetContext).textTheme.titleSmall,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                    childAspectRatio: 2.6,
+                  ),
+                  itemCount: targetLine.episodes.length,
+                  itemBuilder: (_, epIndex) => OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(
+                        _switchSelection(
+                          lineIndex: lineIndex,
+                          episodeIndex: epIndex,
+                        ),
+                      );
+                    },
+                    child: Text(
+                      targetLine.episodes[epIndex].name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _playNextEpisode() {
@@ -644,6 +753,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   ) {
     if (mediaKey != _activeMediaKey) return;
     _resumePosition = position;
+    if (duration > Duration.zero) {
+      _lastDuration = duration;
+    }
     _saveHistoryRecord(position: position, duration: duration);
   }
 
@@ -708,6 +820,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     _selectedLineIndex = 0;
     _selectedEpisodeIndex = 0;
     _resumePosition = Duration.zero;
+    _lastDuration = Duration.zero;
     _approvedDirectSource = null;
     _isFullscreen = false;
     _useWebView = false;
@@ -781,10 +894,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                             lines: detail.lines,
                             selectedLineIndex: _selectedLineIndex,
                             selectedEpisodeIndex: _selectedEpisodeIndex,
-                            onSelectLine: (index) => _switchSelection(
-                              lineIndex: index,
-                              episodeIndex: _selectedEpisodeIndex,
-                            ),
+                            onSelectLine: (index) => _switchLine(index),
                             onSelectEpisode: (index) => _switchSelection(
                               lineIndex: _selectedLineIndex,
                               episodeIndex: index,
@@ -986,10 +1096,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                   : null,
               onTap: () {
                 Navigator.of(sheetContext).pop();
-                _switchSelection(
-                  lineIndex: index,
-                  episodeIndex: _selectedEpisodeIndex,
-                );
+                _switchLine(index);
               },
             );
           }),
@@ -1251,11 +1358,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           ..add(candidateUri.toString());
         continue;
       }
+      final preservedPosition = _resumePosition;
+      final preservedDuration = _lastDuration;
       final nextPlaybackGen = ++_playbackGeneration;
       setState(() {
         _selectedLineIndex = i;
         _selectedEpisodeIndex = targetIdx;
-        _resumePosition = Duration.zero;
+        _resumePosition = preservedPosition;
+        _lastDuration = preservedDuration;
         _approvedDirectSource = candidateUri.toString();
         _qualityVariants = const <HlsVariant>[];
         _selectedQualityUri = null;
@@ -1265,7 +1375,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         _webFailed = false;
         _error = null;
       });
-      _saveHistoryRecord(position: Duration.zero, duration: Duration.zero);
+      _saveHistoryRecord(
+        position: preservedPosition,
+        duration: preservedDuration,
+      );
       ScaffoldMessenger.maybeOf(context)
         ?..hideCurrentSnackBar()
         ..showSnackBar(
@@ -2386,13 +2499,16 @@ int? matchFallbackEpisodeIndex(
   required String currentName,
 }) {
   if (episodes.isEmpty) return null;
-  final cleanName = currentName.trim();
+  final cleanName = currentName.trim().toLowerCase();
   if (cleanName.isNotEmpty) {
     for (var i = 0; i < episodes.length; i++) {
-      if (episodes[i].name.trim() == cleanName) return i;
+      if (episodes[i].name.trim().toLowerCase() == cleanName) return i;
     }
+    return null;
   }
-  if (currentIndex >= 0 && currentIndex < episodes.length) {
+  if (currentIndex >= 0 &&
+      currentIndex < episodes.length &&
+      episodes[currentIndex].name.trim().isEmpty) {
     return currentIndex;
   }
   return null;

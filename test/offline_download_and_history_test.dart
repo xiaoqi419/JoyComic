@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/database/read_record_helper.dart';
 import 'package:joycomic/foundation/download_task.dart';
+import 'package:joycomic/foundation/pdf_exporter.dart';
 import 'package:joycomic/views/reader/state/comic_state.dart';
 import 'package:path/path.dart' as p;
 
@@ -103,5 +104,57 @@ void main() {
     );
     expect(networkFallback.type, ReaderType.network);
     expect(networkFallback.pageNo, 2);
+  });
+
+  test('non-empty HTML error pages fail offline integrity, reader state, history resume, and PDF export (B-07, B-08)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-html-err-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final file0 = File(p.join(dir.path, DownloadTask.pageFileName(0, 'https://img/0.jpg')));
+    final file1 = File(p.join(dir.path, DownloadTask.pageFileName(1, 'https://img/1.jpg')));
+    await file0.writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+    await file1.writeAsString('  <!DOCTYPE html><html><body>502 Bad Gateway</body></html>');
+
+    final task = DownloadTask(
+      id: 3,
+      comicId: 'c3',
+      sourceKey: 'jm',
+      chapterId: 'ep-html',
+      title: 'Corrupt HTML Chapter',
+      chapterTitle: '第3话',
+      pageUrls: const <String>['https://img/0.jpg', 'https://img/1.jpg'],
+      completedCount: 2,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    final integrity = inspectOfflineDownloadFiles(task);
+    expect(integrity.isComplete, isFalse);
+    expect(integrity.missingCount, 0);
+    expect(integrity.emptyCount, 1);
+
+    expect(() => ComicState.fromDownload(task), throwsStateError);
+
+    const record = ReadRecord(
+      source: 'jm',
+      comic: 'c3',
+      title: 'Corrupt HTML Chapter',
+      chapterId: 'ep-html',
+      chapterTitle: '第3话',
+      pageNo: 1,
+      updatedAt: 1000,
+    );
+    final resumed = resolveReadRecordState(
+      record,
+      findDownload: (_, __, ___) => task,
+    );
+    expect(resumed.type, ReaderType.network);
+
+    await expectLater(
+      exportDownloadTaskToPdf(task, outputDirectory: dir),
+      throwsStateError,
+    );
   });
 }
