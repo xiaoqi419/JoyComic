@@ -58,6 +58,60 @@ class ReaderChapter {
 }
 
 /// 进阅读器前的初始快照以及写入阅读历史所需的完整漫画元数据。
+typedef OfflineDownloadIntegrity = ({
+  int missingCount,
+  int emptyCount,
+  bool isComplete,
+});
+
+/// Inspects every expected offline page file on disk to detect missing or zero-byte pages.
+OfflineDownloadIntegrity inspectOfflineDownloadFiles(DownloadTask task) {
+  if (task.status != DownloadStatus.completed ||
+      task.localPagePaths.isEmpty ||
+      task.localPagePaths.length != task.pageUrls.length) {
+    final diff = task.pageUrls.length - task.localPagePaths.length;
+    return (
+      missingCount: diff > 0 ? diff : 0,
+      emptyCount: 0,
+      isComplete: false,
+    );
+  }
+  var missing = 0;
+  var empty = 0;
+  for (final path in task.localPagePaths) {
+    final file = File(path);
+    if (!file.existsSync()) {
+      missing++;
+    } else if (file.lengthSync() <= 0) {
+      empty++;
+    }
+  }
+  return (
+    missingCount: missing,
+    emptyCount: empty,
+    isComplete: missing == 0 && empty == 0,
+  );
+}
+
+/// Resolves [record] to an offline snapshot when a complete local chapter download exists.
+ComicState resolveReadRecordState(
+  ReadRecord record, {
+  DownloadTask? Function(String sourceKey, String comicId, String chapterId)?
+      findDownload,
+}) {
+  if (findDownload != null && record.chapterId.trim().isNotEmpty) {
+    final task = findDownload(record.source, record.comic, record.chapterId);
+    if (task != null && inspectOfflineDownloadFiles(task).isComplete) {
+      return ComicState.fromDownload(
+        task,
+        initialPageNo: record.pageNo,
+        author: record.author,
+      );
+    }
+  }
+  return ComicState.fromReadRecord(record);
+}
+
 class ComicState {
   final String id;
   final String title;
@@ -84,29 +138,36 @@ class ComicState {
   });
 
   /// Builds a one-chapter offline reader snapshot from a completed task.
-  factory ComicState.fromDownload(DownloadTask task) {
+  factory ComicState.fromDownload(
+    DownloadTask task, {
+    int initialPageNo = 0,
+    String author = '',
+  }) {
     if (task.status != DownloadStatus.completed ||
+        task.localPagePaths.isEmpty ||
         task.localPagePaths.length != task.pageUrls.length) {
       throw StateError('Only a completed download can be opened offline');
     }
-    for (final path in task.localPagePaths) {
-      final file = File(path);
-      if (file.existsSync() && file.lengthSync() <= 0) {
-        throw StateError('本地离线文件为空或已损坏，请重新下载');
-      }
+    final integrity = inspectOfflineDownloadFiles(task);
+    if (!integrity.isComplete) {
+      throw StateError(
+        '本地离线文件缺失或已损坏（缺 ${integrity.missingCount} 页 / 空 ${integrity.emptyCount} 页），请重新下载',
+      );
     }
     final chapter = ReaderChapter(
       id: task.chapterId,
       order: 1,
       name: task.chapterTitle.isEmpty ? '当前章节' : task.chapterTitle,
     );
+    final safePage = initialPageNo.clamp(0, task.localPagePaths.length - 1);
     return ComicState(
       id: task.comicId,
       title: task.title,
       coverUrl: task.coverUrl,
+      author: author,
       chapters: <ReaderChapter>[chapter],
       chapter: chapter,
-      pageNo: 0,
+      pageNo: safePage,
       sourceKey: task.sourceKey,
       type: ReaderType.local,
       localPagePaths: List<String>.unmodifiable(task.localPagePaths),

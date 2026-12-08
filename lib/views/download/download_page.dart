@@ -168,6 +168,9 @@ class _TaskTileState extends State<_TaskTile> {
   Widget build(BuildContext context) {
     final task = widget.task;
     final completed = task.status == DownloadStatus.completed;
+    final integrity = completed ? inspectOfflineDownloadFiles(task) : null;
+    final offlineReady = completed && (integrity?.isComplete ?? false);
+    final hasFileError = completed && !offlineReady;
     return Slidable(
       key: ValueKey('download-task-${task.id ?? task.chapterId}'),
       endActionPane: ActionPane(
@@ -199,17 +202,19 @@ class _TaskTileState extends State<_TaskTile> {
             value: task.progress,
             minHeight: 3,
             backgroundColor: context.elevatedSurfaceColor,
-            color: completed
-                ? context.successColor
-                : context.colorScheme.primary,
+            color: hasFileError
+                ? context.colorScheme.error
+                : (offlineReady
+                      ? context.successColor
+                      : context.colorScheme.primary),
           ),
           const SizedBox(height: 4),
           Text(
-            _statusText(task),
+            _statusText(task, integrity),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: task.status == DownloadStatus.failed
+              color: (task.status == DownloadStatus.failed || hasFileError)
                   ? context.colorScheme.error
                   : context.tertiaryTextColor,
               fontSize: 11,
@@ -241,7 +246,17 @@ class _TaskTileState extends State<_TaskTile> {
                 color: context.colorScheme.error,
               ),
             )
-          else if (completed) ...[
+          else if (hasFileError)
+            IconButton(
+              key: ValueKey('repair-download-${task.id ?? task.chapterId}'),
+              tooltip: '补下缺页',
+              onPressed: () => DownloadManager.instance.repair(task.id!),
+              icon: Icon(
+                Icons.refresh_rounded,
+                color: context.colorScheme.error,
+              ),
+            )
+          else if (offlineReady) ...[
             IconButton(
               key: ValueKey('export-pdf-${task.id ?? task.chapterId}'),
               tooltip: '导出并分享 PDF',
@@ -340,8 +355,16 @@ class _TaskTileState extends State<_TaskTile> {
     }
   }
 
-  static String _statusText(DownloadTask task) {
+  static String _statusText(
+    DownloadTask task, [
+    OfflineDownloadIntegrity? integrity,
+  ]) {
     final count = '${task.completedCount}/${task.pageUrls.length} 页';
+    if (task.status == DownloadStatus.completed &&
+        integrity != null &&
+        !integrity.isComplete) {
+      return '离线缺页（缺 ${integrity.missingCount} / 损 ${integrity.emptyCount} 页）· 点击补下';
+    }
     return switch (task.status) {
       DownloadStatus.pending => '等待中',
       DownloadStatus.downloading => '下载中 · $count',

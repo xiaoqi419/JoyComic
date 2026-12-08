@@ -82,6 +82,7 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage>
   }
 
   Future<void> _retry() async {
+    await ReaderV2PageLoader.evictCache(widget.page.cacheKey);
     await _provider.evict();
     if (!mounted || widget.session.isCancelled) return;
     setState(() {

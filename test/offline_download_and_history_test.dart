@@ -1,0 +1,107 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:joycomic/database/read_record_helper.dart';
+import 'package:joycomic/foundation/download_task.dart';
+import 'package:joycomic/views/reader/state/comic_state.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  test('inspectOfflineDownloadFiles & ComicState.fromDownload detect missing offline page files (B-07)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-b07-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final file0 = File(p.join(dir.path, DownloadTask.pageFileName(0, 'https://img/0.jpg')));
+    final file1 = File(p.join(dir.path, DownloadTask.pageFileName(1, 'https://img/1.jpg')));
+    await file0.writeAsBytes(<int>[1, 2, 3, 4]);
+    await file1.writeAsBytes(<int>[5, 6, 7, 8]);
+
+    final task = DownloadTask(
+      id: 1,
+      comicId: 'c1',
+      sourceKey: 'jm',
+      chapterId: 'ep1',
+      title: 'Comic 1',
+      chapterTitle: '第1话',
+      pageUrls: const <String>['https://img/0.jpg', 'https://img/1.jpg'],
+      completedCount: 2,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    final intact = inspectOfflineDownloadFiles(task);
+    expect(intact.isComplete, isTrue);
+    expect(intact.missingCount, 0);
+    expect(intact.emptyCount, 0);
+
+    // Delete page 1 to simulate missing local file while DB still says completed.
+    await file1.delete();
+    final broken = inspectOfflineDownloadFiles(task);
+    expect(broken.isComplete, isFalse);
+    expect(broken.missingCount, 1);
+    expect(broken.emptyCount, 0);
+
+    expect(() => ComicState.fromDownload(task), throwsStateError);
+  });
+
+  test('resolveReadRecordState opens completed download offline at history page and falls back otherwise (B-08)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-b08-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final urls = <String>[
+      'https://img/0.jpg',
+      'https://img/1.jpg',
+      'https://img/2.jpg',
+      'https://img/3.jpg',
+    ];
+    for (var i = 0; i < urls.length; i++) {
+      final f = File(p.join(dir.path, DownloadTask.pageFileName(i, urls[i])));
+      await f.writeAsBytes(<int>[10, 20, 30, i + 1]);
+    }
+
+    final completedTask = DownloadTask(
+      id: 2,
+      comicId: 'c2',
+      sourceKey: 'picacg',
+      chapterId: 'ep-9',
+      title: 'Offline Ready Comic',
+      chapterTitle: '第9话',
+      pageUrls: urls,
+      completedCount: 4,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    const record = ReadRecord(
+      source: 'picacg',
+      comic: 'c2',
+      title: 'Offline Ready Comic',
+      chapterId: 'ep-9',
+      chapterTitle: '第9话',
+      pageNo: 2,
+      updatedAt: 999,
+    );
+
+    final offlineState = resolveReadRecordState(
+      record,
+      findDownload: (source, comic, ep) =>
+          source == 'picacg' && comic == 'c2' && ep == 'ep-9'
+              ? completedTask
+              : null,
+    );
+    expect(offlineState.type, ReaderType.local);
+    expect(offlineState.pageNo, 2);
+    expect(offlineState.localPagePaths, hasLength(4));
+
+    final networkFallback = resolveReadRecordState(
+      record,
+      findDownload: (_, __, ___) => null,
+    );
+    expect(networkFallback.type, ReaderType.network);
+    expect(networkFallback.pageNo, 2);
+  });
+}

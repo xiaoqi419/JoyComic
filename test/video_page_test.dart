@@ -1619,7 +1619,7 @@ void main() {
               ],
             ),
           ),
-          mediaKitBuilder: (_, source, mediaKey, initialPosition, onProgress, __) {
+          mediaKitBuilder: (_, source, mediaKey, initialPosition, onProgress, __, ___) {
             currentMediaKey = mediaKey;
             currentOnProgress = onProgress;
             return Text('mk:$mediaKey:$source');
@@ -1654,4 +1654,258 @@ void main() {
     expect(afterSwitch.episodeName, '第2集');
     expect(afterSwitch.positionMs, 0);
   });
+
+  testWidgets('VideoPlayerPage never starts player if initial PicACG URI is rejected (B-01)', (
+    tester,
+  ) async {
+    var builderCalled = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b01-check',
+          sourceKey: 'picacg',
+          remoteUriChecker: (_) async => false,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b01-check',
+              title: 'B01 Blocked',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'main',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://blocked.example/video.m3u8',
+                      index: 0,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          directPlayerBuilder: (_, __, ___) {
+            builderCalled = true;
+            return const Text('unexpected-player');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(builderCalled, isFalse);
+    expect(find.text('播放地址安全校验未通过或域名解析失败'), findsWidgets);
+  });
+
+  testWidgets('VideoPlayerPage skips mismatched episode counts and blocked lines to reach valid line C (B-03, B-05)', (
+    tester,
+  ) async {
+    final seenSources = <String>[];
+    VoidCallback? triggerFailure;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b03-b05-check',
+          sourceKey: 'picacg',
+          initialLineIndex: 0,
+          initialEpisodeIndex: 1,
+          remoteUriChecker: (uri) async => !uri.host.contains('blocked'),
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b03-b05-check',
+              title: 'B03 B05 Test',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'LineA',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://a.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第2集', url: 'https://a.example/2.m3u8', index: 1),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineB_Short',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://b.example/1.m3u8', index: 0),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineC_Blocked',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://blocked.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第2集', url: 'https://blocked.example/2.m3u8', index: 1),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineD_Valid',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://d.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第2集', url: 'https://d.example/2.m3u8', index: 1),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          directPlayerBuilder: (_, source, onFailure) {
+            seenSources.add(source);
+            triggerFailure = onFailure;
+            return Text('player:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenSources, <String>['https://a.example/2.m3u8']);
+
+    triggerFailure!();
+    await tester.pumpAndSettle();
+
+    expect(seenSources.last, 'https://d.example/2.m3u8');
+    expect(seenSources, isNot(contains('https://b.example/1.m3u8')));
+    expect(seenSources, isNot(contains('https://blocked.example/2.m3u8')));
+  });
+
+  testWidgets('VideoPlayerPage resets saved position when historical episode was removed (B-06)', (
+    tester,
+  ) async {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    JoyDatabase.migrateCore(db);
+    final history = VideoHistoryHelper(db);
+    history.upsert(
+      const VideoHistoryRecord(
+        sourceKey: 'picacg',
+        videoId: 'b06-check',
+        title: 'B06 Removed Ep',
+        lineIndex: 0,
+        episodeIndex: 2,
+        episodeName: '第3集',
+        positionMs: 120000,
+        durationMs: 240000,
+        updatedAt: 1000,
+      ),
+    );
+
+    Duration? receivedInitialPosition;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b06-check',
+          sourceKey: 'picacg',
+          historyHelper: history,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b06-check',
+              title: 'B06 Removed Ep',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'main',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://cdn.example/1.m3u8', index: 0),
+                    VideoPlayEpisode(name: '第2集', url: 'https://cdn.example/2.m3u8', index: 1),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (_, __, ___, initialPos, ____, _____, ______) {
+            receivedInitialPosition = initialPos;
+            return const Text('mk');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(receivedInitialPosition, Duration.zero);
+    final saved = history.find('picacg', 'b06-check')!;
+    expect(saved.episodeIndex, 1);
+    expect(saved.episodeName, '第2集');
+    expect(saved.positionMs, 0);
+  });
+
+  testWidgets('VideoPlayerPage preserves exact player State identity across fullscreen transitions (B-02)', (
+    tester,
+  ) async {
+    final createdStates = <State<StatefulWidget>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b02-check',
+          sourceKey: 'picacg',
+          remoteUriChecker: (_) async => true,
+          restoreOrientations: const <DeviceOrientation>[DeviceOrientation.portraitUp],
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b02-check',
+              title: 'B02 Fullscreen',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'main',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(name: '第1集', url: 'https://cdn.example/1.m3u8', index: 0),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (_, __, ___, ____, _____, onToggleFullscreen, ______) =>
+              _StatefulProbePlayer(
+                onCreate: createdStates.add,
+                onToggleFullscreen: onToggleFullscreen,
+              ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(createdStates, hasLength(1));
+
+    await tester.tap(find.byKey(const Key('probe-fullscreen-btn')));
+    await tester.pumpAndSettle();
+    expect(createdStates, hasLength(1));
+
+    await tester.tap(find.byKey(const Key('probe-fullscreen-btn')));
+    await tester.pumpAndSettle();
+    expect(createdStates, hasLength(1));
+  });
+}
+
+class _StatefulProbePlayer extends StatefulWidget {
+  const _StatefulProbePlayer({
+    required this.onCreate,
+    required this.onToggleFullscreen,
+  });
+
+  final ValueChanged<State<StatefulWidget>> onCreate;
+  final VoidCallback onToggleFullscreen;
+
+  @override
+  State<_StatefulProbePlayer> createState() => _StatefulProbePlayerState();
+}
+
+class _StatefulProbePlayerState extends State<_StatefulProbePlayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onCreate(this);
+  }
+
+  @override
+  Widget build(BuildContext context) => ElevatedButton(
+    key: const Key('probe-fullscreen-btn'),
+    onPressed: widget.onToggleFullscreen,
+    child: const Text('toggle'),
+  );
 }

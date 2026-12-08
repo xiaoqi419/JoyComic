@@ -31,13 +31,35 @@ final class ReaderV2PageLoader {
     ReaderV2CandidateFetcher? candidateFetcher,
     this.maxCacheBytes = 256 * 1024 * 1024,
   }) : assert(maxCacheBytes > 0),
-       _candidateFetcher = candidateFetcher ?? _fetchCandidate;
+       _candidateFetcher = candidateFetcher ?? _fetchCandidate {
+    _activeLoaders.add(WeakReference<ReaderV2PageLoader>(this));
+  }
+
+  static final List<WeakReference<ReaderV2PageLoader>> _activeLoaders =
+      <WeakReference<ReaderV2PageLoader>>[];
 
   final ReaderV2CandidateFetcher _candidateFetcher;
   final int maxCacheBytes;
   final LinkedHashMap<String, Uint8List> _bytesCache =
       LinkedHashMap<String, Uint8List>();
   int _cacheBytes = 0;
+
+  void evictMemory(String cacheKey) {
+    final removed = _bytesCache.remove(cacheKey);
+    if (removed != null) {
+      _cacheBytes -= removed.length;
+    }
+  }
+
+  static Future<void> evictCache(String cacheKey) async {
+    _activeLoaders.removeWhere((ref) {
+      final loader = ref.target;
+      if (loader == null) return true;
+      loader.evictMemory(cacheKey);
+      return false;
+    });
+    await DiskImageCache.instance.delete(cacheKey);
+  }
 
   Future<Uint8List> load(ReaderV2Page page, ReaderV2Session session) async {
     session.throwIfCancelled();
@@ -321,6 +343,11 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
     session.throwIfCancelled();
     session.record('decode', page: page.index, detail: '${bytes.length}');
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    return decode(buffer);
+    try {
+      return await decode(buffer);
+    } catch (_) {
+      await ReaderV2PageLoader.evictCache(page.cacheKey);
+      rethrow;
+    }
   }
 }

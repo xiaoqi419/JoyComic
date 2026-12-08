@@ -421,6 +421,8 @@ void main() {
         final directory = await Directory(
           p.join(temp.path, 'offline'),
         ).create();
+        await File(p.join(directory.path, '000001.png')).writeAsBytes(<int>[1, 2, 3]);
+        await File(p.join(directory.path, '000002.webp')).writeAsBytes(<int>[4, 5, 6]);
         final task = _task(chapterId: 'offline')
           ..pageUrls = <String>['https://page/one.png', 'https://page/two.webp']
           ..completedCount = 2

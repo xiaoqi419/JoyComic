@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../database/read_record_helper.dart';
+import '../../foundation/download_manager.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
@@ -95,7 +96,11 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _continueReading(ReadRecord record) async {
-    await context.push('/reader', extra: ComicState.fromReadRecord(record));
+    final state = resolveReadRecordState(
+      record,
+      findDownload: DownloadManager.instance.findTask,
+    );
+    await context.push('/reader', extra: state);
     if (mounted) _controller.load();
   }
 

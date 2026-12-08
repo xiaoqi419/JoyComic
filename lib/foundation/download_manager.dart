@@ -579,6 +579,46 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
 
   Future<bool> retry(int id) => resume(id);
 
+  /// Re-queues a completed task whose local page files are missing or damaged,
+  /// preserving intact pages in `.part` so only missing pages are re-fetched.
+  Future<bool> repair(int id) async {
+    final task = _taskById(id);
+    if (task == null) return false;
+    if (task.status != DownloadStatus.completed) {
+      return retry(id);
+    }
+    final dirPath = task.directory;
+    if (dirPath != null && dirPath.isNotEmpty) {
+      final finalDir = Directory(dirPath);
+      final partDir = Directory('$dirPath.part');
+      await _assertManagedPath(finalDir.path);
+      await _assertManagedPath(partDir.path);
+      if (await finalDir.exists()) {
+        await partDir.create(recursive: true);
+        for (var i = 0; i < task.pageUrls.length; i++) {
+          final filename = DownloadTask.pageFileName(i, task.pageUrls[i]);
+          final src = File(p.join(finalDir.path, filename));
+          final dst = File(p.join(partDir.path, filename));
+          if (await src.exists() &&
+              await isUsablePageFile(src) &&
+              !(await dst.exists() && await isUsablePageFile(dst))) {
+            await src.copy(dst.path);
+          }
+        }
+        task.completedCount = await _contiguousPageCount(partDir, task);
+      } else {
+        task.completedCount = 0;
+      }
+    } else {
+      task.completedCount = 0;
+    }
+    task.errorMessage = null;
+    task.status = DownloadStatus.failed;
+    _helper.update(task);
+    _notify();
+    return resume(id);
+  }
+
   /// Removes only queue metadata; downloaded/partial files are preserved.
   Future<bool> deleteTask(int id) => _remove(id, deleteFiles: false);
 

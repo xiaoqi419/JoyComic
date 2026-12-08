@@ -186,6 +186,7 @@ typedef MediaKitWidgetBuilder =
       Duration initialPosition,
       void Function(String mediaKey, Duration position, Duration duration)
           onProgress,
+      VoidCallback onToggleFullscreen,
       VoidCallback onFailure,
     );
 
@@ -263,6 +264,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   int _selectedLineIndex = 0;
   int _selectedEpisodeIndex = 0;
   Duration _resumePosition = Duration.zero;
+  String? _approvedDirectSource;
+  final GlobalKey _playerWidgetKey = GlobalKey();
 
   VideoSourceType get _sourceType => VideoSourceType.fromKey(widget.sourceKey);
 
@@ -436,6 +439,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     final nextSource = selected?.uri ?? _qualityMasterUri;
     setState(() {
       _selectedQualityUri = selected?.uri;
+      if (nextSource != null && !_useWebView) {
+        _approvedDirectSource = nextSource.toString();
+      }
       if (_directFallbackSource != null) {
         _directFallbackSource = nextSource?.toString();
       }
@@ -469,13 +475,6 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         widget.initialLineIndex ?? savedHistory?.lineIndex ?? 0;
     final requestedEp =
         widget.initialEpisodeIndex ?? savedHistory?.episodeIndex ?? 0;
-    final resumePos =
-        (widget.initialLineIndex == null &&
-                widget.initialEpisodeIndex == null &&
-                savedHistory != null &&
-                savedHistory.positionMs > 0)
-            ? Duration(milliseconds: savedHistory.positionMs)
-            : Duration.zero;
 
     try {
       final result = await _fetchDetail(videoId);
@@ -484,6 +483,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       Uri? directSource;
       var resolvedLine = 0;
       var resolvedEp = 0;
+      var resumePos = Duration.zero;
 
       if (!result.error) {
         final resolved = result.data.resolveEpisode(
@@ -492,6 +492,18 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         );
         resolvedLine = resolved.lineIndex;
         resolvedEp = resolved.episodeIndex;
+        final matchesSavedHistory =
+            widget.initialLineIndex == null &&
+            widget.initialEpisodeIndex == null &&
+            savedHistory != null &&
+            savedHistory.positionMs > 0 &&
+            resolved.episodeIndex == savedHistory.episodeIndex &&
+            (savedHistory.episodeName.trim().isEmpty ||
+                resolved.episode?.name.trim() ==
+                    savedHistory.episodeName.trim());
+        if (matchesSavedHistory) {
+          resumePos = Duration(milliseconds: savedHistory.positionMs);
+        }
         final rawSrc = resolved.episode?.url ?? '';
         final jmPageUrl = _sourceType == VideoSourceType.jm
             ? resolveJmVideoPageUrl(
@@ -524,6 +536,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       setState(() {
         _loading = false;
         if (result.error) {
+          _approvedDirectSource = null;
           _error = result.errorMessageWithoutNull;
           _useWebView = _sourceType == VideoSourceType.jm;
         } else {
@@ -531,6 +544,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           _selectedLineIndex = resolvedLine;
           _selectedEpisodeIndex = resolvedEp;
           _resumePosition = resumePos;
+          _approvedDirectSource = canPlayDirectly ? directSource?.toString() : null;
           if (!canPlayDirectly && _sourceType == VideoSourceType.picacg) {
             _error = result.data.hasPlayableSource
                 ? '播放地址安全校验未通过或域名解析失败'
@@ -598,6 +612,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       _selectedLineIndex = resolved.lineIndex;
       _selectedEpisodeIndex = resolved.episodeIndex;
       _resumePosition = Duration.zero;
+      _approvedDirectSource = uri.toString();
       _qualityVariants = const <HlsVariant>[];
       _selectedQualityUri = null;
       _qualityMasterUri = null;
@@ -628,6 +643,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     Duration duration,
   ) {
     if (mediaKey != _activeMediaKey) return;
+    _resumePosition = position;
     _saveHistoryRecord(position: position, duration: duration);
   }
 
@@ -692,6 +708,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     _selectedLineIndex = 0;
     _selectedEpisodeIndex = 0;
     _resumePosition = Duration.zero;
+    _approvedDirectSource = null;
     _isFullscreen = false;
     _useWebView = false;
     _webFailed = false;
@@ -1062,8 +1079,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   Widget _buildPlayer(String title) {
-    if (!_useWebView && _directSource.isNotEmpty) {
-      final source = _directSource;
+    final direct = _directSource;
+    if (!_useWebView && direct.isNotEmpty && _approvedDirectSource == direct) {
+      final source = direct;
       final session = _loadGeneration;
       final playbackSession = _playbackGeneration;
       void onFailure() =>
@@ -1074,17 +1092,21 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       }
       final mkBuilder = widget.mediaKitBuilder;
       if (mkBuilder != null) {
-        return mkBuilder(
-          context,
-          source,
-          _activeMediaKey,
-          _resumePosition,
-          _recordPlaybackProgress,
-          onFailure,
+        return KeyedSubtree(
+          key: _playerWidgetKey,
+          child: mkBuilder(
+            context,
+            source,
+            _activeMediaKey,
+            _resumePosition,
+            _recordPlaybackProgress,
+            _toggleFullscreen,
+            onFailure,
+          ),
         );
       }
       return MediaKitVideoPlayer(
-        key: ValueKey<String>('mk:${_sourceType.key}:${widget.videoId}'),
+        key: _playerWidgetKey,
         mediaKey: _activeMediaKey,
         source: source,
         httpHeaders: _sourceType == VideoSourceType.jm && _fullUrl.isNotEmpty
@@ -1171,28 +1193,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (_activeExtractedSource == failed) _activeExtractedSource = null;
 
     if (_sourceType == VideoSourceType.picacg) {
-      for (var i = 0; i < _lines.length; i++) {
-        if (i == _selectedLineIndex) continue;
-        final eps = _lines[i].episodes;
-        if (eps.isEmpty) continue;
-        final targetIdx = _selectedEpisodeIndex.clamp(0, eps.length - 1);
-        final candidateUrl = eps[targetIdx].url;
-        if (!_failedSources.contains(candidateUrl)) {
-          ScaffoldMessenger.maybeOf(context)
-            ?..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(content: Text('当前线路播放失败，已切换至 ${_lines[i].name}')),
-            );
-          unawaited(
-            _switchSelection(lineIndex: i, episodeIndex: targetIdx),
-          );
-          return;
-        }
-      }
-      setState(() {
-        _directFallbackSource = failed.isEmpty ? null : failed;
-        _useWebView = failed.isNotEmpty;
-      });
+      unawaited(
+        _tryFallbackPicacgLine(failed, session, playbackSession),
+      );
       return;
     }
 
@@ -1204,10 +1207,85 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       return;
     }
     setState(() {
+      _approvedDirectSource = null;
       _directFallbackSource = failed.isEmpty ? null : failed;
       _useWebView = true;
     });
     _processQueuedExtraction(session);
+  }
+
+  Future<void> _tryFallbackPicacgLine(
+    String failed,
+    int session,
+    int playbackSession,
+  ) async {
+    final currentName = _currentEpisode?.name ?? '';
+    for (var i = 0; i < _lines.length; i++) {
+      if (i == _selectedLineIndex) continue;
+      final eps = _lines[i].episodes;
+      final targetIdx = matchFallbackEpisodeIndex(
+        eps,
+        currentIndex: _selectedEpisodeIndex,
+        currentName: currentName,
+      );
+      if (targetIdx == null) continue;
+      final candidateRaw = eps[targetIdx].url;
+      if (candidateRaw.isEmpty || _failedSources.contains(candidateRaw)) {
+        continue;
+      }
+      final candidateUri = safeRemoteHttpUri(candidateRaw);
+      if (candidateUri == null ||
+          _failedSources.contains(candidateUri.toString())) {
+        _failedSources.add(candidateRaw);
+        continue;
+      }
+      final allowed = await _isRemoteUriAllowed(candidateUri);
+      if (!mounted ||
+          session != _loadGeneration ||
+          playbackSession != _playbackGeneration) {
+        return;
+      }
+      if (!allowed) {
+        _failedSources
+          ..add(candidateRaw)
+          ..add(candidateUri.toString());
+        continue;
+      }
+      final nextPlaybackGen = ++_playbackGeneration;
+      setState(() {
+        _selectedLineIndex = i;
+        _selectedEpisodeIndex = targetIdx;
+        _resumePosition = Duration.zero;
+        _approvedDirectSource = candidateUri.toString();
+        _qualityVariants = const <HlsVariant>[];
+        _selectedQualityUri = null;
+        _qualityMasterUri = null;
+        _directFallbackSource = null;
+        _useWebView = false;
+        _webFailed = false;
+        _error = null;
+      });
+      _saveHistoryRecord(position: Duration.zero, duration: Duration.zero);
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('当前线路播放失败，已切换至 ${_lines[i].name}')),
+        );
+      unawaited(
+        _discoverHlsQualities(candidateUri, session, nextPlaybackGen),
+      );
+      return;
+    }
+    if (!mounted ||
+        session != _loadGeneration ||
+        playbackSession != _playbackGeneration) {
+      return;
+    }
+    setState(() {
+      _approvedDirectSource = null;
+      _directFallbackSource = failed.isEmpty ? null : failed;
+      _useWebView = failed.isNotEmpty;
+    });
   }
 
   Future<void> _refreshExpiredVideoSignature(String failed, int session) async {
@@ -1249,6 +1327,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           setState(() {
             _error = null;
             _detail = result.data;
+            _approvedDirectSource = refreshedStr;
             _qualityVariants = const <HlsVariant>[];
             _selectedQualityUri = null;
             _qualityMasterUri = null;
@@ -1269,6 +1348,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     }
     if (!mounted || session != _loadGeneration) return;
     setState(() {
+      _approvedDirectSource = null;
       _directFallbackSource = failed.isEmpty ? null : failed;
       _useWebView = true;
     });
@@ -1313,6 +1393,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       _activeExtractedSource = valid.toString();
       setState(() {
         _extractedSource = valid.toString();
+        _approvedDirectSource = valid.toString();
         _directFallbackSource = null;
         _qualityVariants = const <HlsVariant>[];
         _selectedQualityUri = null;
@@ -2297,6 +2378,24 @@ Future<bool> isPlaybackRemoteUriAllowed(
   if (!isPublicRemoteHttpUri(uri)) return false;
   if (trustJmHosts && isTrustedJmPlaybackHost(uri.host)) return true;
   return (dnsChecker ?? isResolvedPublicHttpUri)(uri);
+}
+
+int? matchFallbackEpisodeIndex(
+  List<VideoPlayEpisode> episodes, {
+  required int currentIndex,
+  required String currentName,
+}) {
+  if (episodes.isEmpty) return null;
+  final cleanName = currentName.trim();
+  if (cleanName.isNotEmpty) {
+    for (var i = 0; i < episodes.length; i++) {
+      if (episodes[i].name.trim() == cleanName) return i;
+    }
+  }
+  if (currentIndex >= 0 && currentIndex < episodes.length) {
+    return currentIndex;
+  }
+  return null;
 }
 
 Future<bool> isJmPlaybackRemoteUriAllowed(
