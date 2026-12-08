@@ -80,42 +80,50 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
+    final activeSource = _source;
+    final activeKey = activeSource.key;
     final allowEmptyPassword =
-        _sourceKey == 'nhentai' ||
-        (_sourceKey == 'eh' && _account.text.contains('='));
+        activeKey == 'nhentai' ||
+        (activeKey == 'eh' && _account.text.contains('='));
     if (_account.text.isEmpty ||
         (!allowEmptyPassword && _password.text.isEmpty)) {
       return;
     }
     setState(() => _loading = true);
-    final s = ComicSource.find(_sourceKey);
+    final s = ComicSource.find(activeKey);
     if (s?.account?.login == null) {
       if (!mounted) return;
       setState(() => _loading = false);
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('该源不支持登录')));
-      }
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('该源不支持登录')),
+      );
       return;
     }
-    final res = await s!.account!.login!(_account.text, _password.text);
-    if (!mounted) return;
-    setState(() => _loading = false);
-    if (res.error) {
-      Log.e('Login failed', error: '$_sourceKey: ${res.errorMessage}');
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(res.errorMessage ?? '登录失败')));
+    try {
+      final res = await s!.account!.login!(_account.text, _password.text);
+      if (!mounted) return;
+      if (res.error) {
+        Log.e('Login failed', error: '$activeKey: ${res.errorMessage}');
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(res.errorMessage ?? '登录失败')),
+        );
+      } else {
+        SourceSessionNotifier.instance.notifyChanged(activeKey);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('${activeSource.name} 登录成功')),
+        );
+        context.pop(true);
       }
-    } else {
-      SourceSessionNotifier.instance.notifyChanged(_sourceKey);
-      if (context.mounted) context.pop(true);
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('${_source.name} 登录成功')));
+    } catch (error) {
+      Log.e('Login exception', error: '$activeKey: $error');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('登录异常：$error')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
       }
     }
   }

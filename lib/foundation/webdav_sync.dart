@@ -54,7 +54,8 @@ Archive exportBackupArchive(Database database) {
     'favorites.json',
     database
         .select('''
-          SELECT source_key, comic_id, title, cover_url, author, favorited_at
+          SELECT source_key, comic_id, title, cover_url, author, favorited_at,
+                 folder
           FROM favorites
         ''')
         .map(
@@ -65,6 +66,7 @@ Archive exportBackupArchive(Database database) {
             'cover_url': row['cover_url'],
             'author': row['author'],
             'favorited_at': row['favorited_at'],
+            'folder': row['folder'],
           },
         )
         .toList(),
@@ -141,11 +143,13 @@ void _importBackupFile(Database database, String name, String content) {
   }
   if (name == 'favorites.json') {
     for (final item in _decodeBackupRows(name, content)) {
+      final rawFolder = _stringValue(item, 'folder').trim();
+      final folder = rawFolder.isEmpty ? '默认收藏' : rawFolder;
       database.execute(
         '''
         INSERT OR REPLACE INTO favorites
-          (source_key, comic_id, title, cover_url, author, favorited_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+          (source_key, comic_id, title, cover_url, author, favorited_at, folder)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ''',
         <Object?>[
           _stringValue(item, 'source_key'),
@@ -154,6 +158,7 @@ void _importBackupFile(Database database, String name, String content) {
           _stringValue(item, 'cover_url'),
           _stringValue(item, 'author'),
           _intValue(item, 'favorited_at'),
+          folder,
         ],
       );
     }

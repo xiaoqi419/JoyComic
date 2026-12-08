@@ -39,8 +39,8 @@ void main() {
       source.execute(
         '''
         INSERT INTO favorites
-          (source_key, comic_id, title, cover_url, author, favorited_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+          (source_key, comic_id, title, cover_url, author, favorited_at, folder)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ''',
         <Object?>[
           'picacg',
@@ -49,6 +49,7 @@ void main() {
           'https://img.test/favorite.jpg',
           '收藏作者',
           987654321,
+          '我的精选',
         ],
       );
       source.execute(
@@ -78,6 +79,7 @@ void main() {
         'cover_url': 'https://img.test/favorite.jpg',
         'author': '收藏作者',
         'favorited_at': 987654321,
+        'folder': '我的精选',
       });
       expect(_row(target, 'search_history'), containsPair('keyword', '完整搜索'));
       expect(_row(target, 'search_history'), containsPair('created_at', 24680));
@@ -133,6 +135,7 @@ void main() {
         'cover_url': 'legacy-cover',
         'author': '',
         'favorited_at': 66,
+        'folder': '默认收藏',
       });
     });
 
