@@ -271,4 +271,105 @@ void main() {
     expect(loadedPages, <int>[1, 2]);
     expect(tester.widget<ComicGrid>(find.byType(ComicGrid)).hasMore, isFalse);
   });
+
+  testWidgets('SearchPage returns to history on manual clear, skips logged-out hotTags, and handles loadMore retries/duplicates', (
+    tester,
+  ) async {
+    var failPage2Once = true;
+    var throwHotTagsCalled = false;
+    var loggedOutHotTagsCalled = false;
+    final loadedPages = <int>[];
+
+    ComicSource.sources.addAll([
+      ComicSource.named(
+        key: 'picacg',
+        name: '哔咔',
+        filePath: 'test',
+        requiresLoginForBrowsing: true,
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async =>
+              const Res<List<BaseComic>>.error('未登录'),
+          loadHotTags: () async {
+            loggedOutHotTagsCalled = true;
+            return const Res<List<String>>(<String>['SHOULD_SKIP']);
+          },
+        ),
+      ),
+      ComicSource.named(
+        key: 'eh',
+        name: 'E-Hentai',
+        filePath: 'test',
+        searchPageData: SearchPageData.named(
+          loadPage: (kw, page, opts) async => const Res<List<BaseComic>>(<BaseComic>[]),
+          loadHotTags: () async {
+            throwHotTagsCalled = true;
+            throw StateError('hot tags boom');
+          },
+        ),
+      ),
+      ComicSource.named(
+        key: 'jm',
+        name: '禁漫',
+        filePath: 'test',
+        searchPageData: SearchPageData.named(
+          loadHotTags: () async => const Res<List<String>>(<String>['热门标签A']),
+          loadPage: (kw, page, opts) async {
+            loadedPages.add(page);
+            if (page == 2 && failPage2Once) {
+              failPage2Once = false;
+              return const Res<List<BaseComic>>.error('临时超时');
+            }
+            if (page == 2) {
+              // Return only duplicates of page 1 to verify duplicate-exhaustion stops pagination.
+              return const Res<List<BaseComic>>(
+                <BaseComic>[_TestComic('j1', 'JM Page1', '')],
+                subData: 5,
+              );
+            }
+            return const Res<List<BaseComic>>(
+              <BaseComic>[_TestComic('j1', 'JM Page1', '')],
+              subData: 5,
+            );
+          },
+        ),
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(loggedOutHotTagsCalled, isFalse);
+    expect(throwHotTagsCalled, isTrue);
+    expect(find.text('热门标签A'), findsOneWidget);
+    expect(find.text('SHOULD_SKIP'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'alice');
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('JM Page1'), findsOneWidget);
+
+    // Trigger page 2 failure: should keep page intact, show retryable hasMore=true, and not advance page.
+    final grid1 = tester.widget<ComicGrid>(find.byType(ComicGrid));
+    await grid1.onLoadMore!();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('加载更多失败'), findsOneWidget);
+    expect(tester.widget<ComicGrid>(find.byType(ComicGrid)).hasMore, isTrue);
+
+    // Retry page 2: succeeds with only duplicates -> hasMore flips to false while ComicGrid stays mounted.
+    final grid2 = tester.widget<ComicGrid>(find.byType(ComicGrid));
+    await grid2.onLoadMore!();
+    await tester.pumpAndSettle();
+    expect(loadedPages, <int>[1, 2, 2]);
+    final grid3 = tester.widget<ComicGrid>(find.byType(ComicGrid));
+    expect(grid3.hasMore, isFalse);
+    expect(grid3.onLoadMore, isNotNull);
+
+    // Manually clearing the text box returns cleanly to search history home.
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('搜索历史'), findsOneWidget);
+    expect(find.text('JM Page1'), findsNothing);
+  });
 }

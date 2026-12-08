@@ -203,4 +203,30 @@ document.writeln("		var imglist = [{ url: fast_img_host+\"//img5.qy0.ru/data/410
     final cfg = src.getImageLoadingConfig!(urls.first, '410798', '1');
     expect(cfg['cacheKey'], 'ht_img|410798|/data/4107/98/01.jpg');
   });
+
+  test('parseHtComicList searchPage handles comma-formatted result count after notice p.result', () {
+    final itemsHtml = List<String>.generate(
+      24,
+      (i) => '''
+        <li class="li gallary_item">
+          <div class="pic_box"><a href="/photos-index-aid-${411000 + i}.html"><img src="//img.example.com/$i.jpg" /></a></div>
+          <div class="info">
+            <div class="title"><a href="/photos-index-aid-${411000 + i}.html">Result $i</a></div>
+            <div class="info_col">20張圖片，創建於2026-12-08</div>
+          </div>
+        </li>
+      ''',
+    ).join('\n');
+    final searchHtml = '''
+<html><body>
+  <p class="result">紳士漫畫主域名: <a href="https://www.wnacg.com/">wnacg.com</a></p>
+  <p class="result">大約有<b>9,886</b>項符合查詢結果，庫內數據總量為<b>351,123</b>項。</p>
+  <div class="grid"><div class="gallary_wrap"><ul class="cc">$itemsHtml</ul></div></div>
+  <div class="f_left paginator"><span class="thispage">1</span><a href="?p=10">10</a></div>
+</body></html>
+''';
+    final res = parseHtComicList(searchHtml, searchPage: true);
+    expect(res.comics, hasLength(24));
+    expect(res.maxPage, 412);
+  });
 }

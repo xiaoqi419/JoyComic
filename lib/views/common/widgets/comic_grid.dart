@@ -1,6 +1,8 @@
 /// Reusable comic grid with refresh and guarded load-more hooks.
 library;
 
+import 'dart:async';
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
@@ -36,7 +38,7 @@ class ComicGrid extends StatefulWidget {
   final List<ComicGridItem> items;
   final bool loading;
   final Future<void> Function()? onRefresh;
-  final VoidCallback? onLoadMore;
+  final FutureOr<void> Function()? onLoadMore;
   final bool hasMore;
   final void Function(ComicGridItem item)? onItemTap;
   final Map<String, dynamic>? coverHeaders;
@@ -128,7 +130,9 @@ class _ComicGridState extends State<ComicGrid> {
         footer: widget.onLoadMore == null ? null : const CupertinoFooter(),
         onRefresh: widget.onRefresh,
         onLoad: widget.hasMore && widget.onLoadMore != null
-            ? () async => widget.onLoadMore!()
+            ? () async {
+                await widget.onLoadMore!();
+              }
             : null,
         child: grid,
       );

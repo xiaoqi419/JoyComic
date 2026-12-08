@@ -240,8 +240,9 @@ class HitomiNetwork {
           ),
         );
         return r.data;
-      } catch (_) {
-        return null;
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 404) return null;
+        rethrow;
       }
     },
     fetchRange: (url, start, end) async {
@@ -261,15 +262,20 @@ class HitomiNetwork {
         final data = r.data;
         if (data == null || data.isEmpty) return null;
         return data is Uint8List ? data : Uint8List.fromList(data);
-      } catch (_) {
-        return null;
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 404) return null;
+        rethrow;
       }
     },
     fetchNozomi: (path) async {
-      for (final candidate in <String>[path, 'n/$path']) {
+      DioException? lastError;
+      final normalized = path.startsWith('/') ? path.substring(1) : path;
+      final candidates = normalized.startsWith('n/')
+          ? <String>[normalized]
+          : <String>['n/$normalized', normalized];
+      for (final candidate in candidates) {
         try {
-          final url =
-              'https://ltn.$_baseDomain/${candidate.startsWith('/') ? candidate.substring(1) : candidate}';
+          final url = 'https://ltn.$_baseDomain/$candidate';
           final response = await _resilientGet<List<int>>(
             url,
             Options(
@@ -283,9 +289,15 @@ class HitomiNetwork {
           final bytes = Uint8List.fromList(response.data ?? const <int>[]);
           final ids = parseNozomiIds(bytes);
           if (ids.isNotEmpty) return ids;
-        } catch (_) {
-          // Try next nozomi path candidate.
+        } on DioException catch (e) {
+          if (e.response?.statusCode == 404) {
+            continue;
+          }
+          lastError = e;
         }
+      }
+      if (lastError != null) {
+        throw lastError;
       }
       return null;
     },
@@ -330,14 +342,22 @@ class HitomiNetwork {
       final start = (safePage - 1) * pageSize;
       final pageIds = allIds.skip(start).take(pageSize).toList(growable: false);
       final results = <HitomiComicBrief>[];
+      String? firstBriefError;
       for (var i = 0; i < pageIds.length; i += 10) {
         final batch = pageIds.skip(i).take(10);
         final loaded = await Future.wait([
           for (final id in batch) getComicInfoBrief(id.toString()),
         ]);
         for (final item in loaded) {
-          if (!item.error) results.add(item.data);
+          if (item.error) {
+            firstBriefError ??= item.errorMessage;
+          } else {
+            results.add(item.data);
+          }
         }
+      }
+      if (pageIds.isNotEmpty && results.isEmpty && firstBriefError != null) {
+        return Res.error(firstBriefError);
       }
       return Res(results, subData: maxPage);
     } on DioException catch (e) {

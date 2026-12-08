@@ -375,7 +375,10 @@ ComicSource buildJmSource({
     // 搜索：免登录可搜（token 仅 md5(时间戳+盐)，非 session）。
     searchPageData: SearchPageData.named(
       loadPage: (keyword, page, options) async {
-        final res = await client.search(keyword, page, 'mr');
+        final order = options.isNotEmpty && options.first.trim().isNotEmpty
+            ? options.first.trim()
+            : 'mr';
+        final res = await client.search(keyword, page, order);
         if (res.error) return Res(null, errorMessage: res.errorMessage);
         int? maxPage;
         if (res.data.isEmpty) {

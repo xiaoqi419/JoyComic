@@ -97,9 +97,8 @@ class _SearchPageState extends State<SearchPage> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery?.trim() ?? '');
-    _controller.addListener(() {
-      if (mounted) setState(() {});
-    });
+    _controller.addListener(_onControllerChanged);
+    _focus.addListener(_onFocusChanged);
     SourceSessionNotifier.instance.addListener(_onSourceSessionChanged);
     final initialQuery = _controller.text.trim();
     if (initialQuery.isNotEmpty) {
@@ -109,11 +108,45 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_searched && _controller.text.trim().isEmpty) {
+      _resetToHome();
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _resetToHome({bool clearText = false}) {
+    _searchGeneration++;
+    if (clearText) {
+      _controller.clear();
+    }
+    setState(() {
+      _searched = false;
+      _loading = false;
+      _loadingMore = false;
+      _error = null;
+      _loginSourceKey = null;
+      _failedSources = const [];
+      _exhaustedSources.clear();
+      _activeQuery = '';
+      _page = 1;
+      _hasMore = false;
+      _results = const [];
+    });
+  }
+
   void _onSourceSessionChanged() {
     if (!mounted || !_searched || _activeQuery.isEmpty) return;
     final changed = SourceSessionNotifier.instance.lastChangedSourceKey;
     if (changed == null) return;
-    if (_selectedSourceKey == 'all' || _selectedSourceKey == changed) {
+    final activeKey = _effectiveSourceKey;
+    if (activeKey == 'all' || activeKey == changed) {
       unawaited(_doSearch(_activeQuery));
     }
   }
@@ -121,6 +154,8 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void dispose() {
     SourceSessionNotifier.instance.removeListener(_onSourceSessionChanged);
+    _controller.removeListener(_onControllerChanged);
+    _focus.removeListener(_onFocusChanged);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -458,17 +493,41 @@ class _SearchPageState extends State<SearchPage> {
     final seenIds = <String>{
       for (final existing in _results) '${existing.sourceKey}|${existing.id}',
     };
+    var anySucceeded = false;
+    String? firstError;
+    final succeededToExhaust = <String>{};
+    final failedSources = <String>[];
     for (final outcome in outcomes) {
+      if (outcome.failure != null) {
+        firstError ??= '${outcome.source.name}：${outcome.failure!.message}';
+        failedSources.add(outcome.source.key);
+        continue;
+      }
+      anySucceeded = true;
+      var addedForSource = 0;
       for (final item in outcome.items) {
         if (seenIds.add('${item.sourceKey}|${item.id}')) {
           more.add(item);
+          addedForSource++;
         }
       }
-      if (!outcome.hasMore) {
-        _exhaustedSources.add(outcome.source.key);
+      if (!outcome.hasMore || addedForSource == 0) {
+        succeededToExhaust.add(outcome.source.key);
       }
     }
 
+    if (!anySucceeded) {
+      setState(() => _loadingMore = false);
+      if (firstError != null && firstError.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('加载更多失败：$firstError')));
+      }
+      return;
+    }
+
+    _exhaustedSources.addAll(succeededToExhaust);
+    _exhaustedSources.addAll(failedSources);
     setState(() {
       _loadingMore = false;
       _page = nextPage;
@@ -516,22 +575,11 @@ class _SearchPageState extends State<SearchPage> {
                     child: _SearchField(
                       controller: _controller,
                       focus: _focus,
+                      autofocus:
+                          widget.initialQuery == null ||
+                          widget.initialQuery!.trim().isEmpty,
                       onSubmitted: _doSearch,
-                      onClear: () {
-                        _searchGeneration++;
-                        _controller.clear();
-                        setState(() {
-                          _searched = false;
-                          _loading = false;
-                          _loadingMore = false;
-                          _error = null;
-                          _loginSourceKey = null;
-                          _failedSources = const [];
-                          _exhaustedSources.clear();
-                          _activeQuery = '';
-                          _results = const [];
-                        });
-                      },
+                      onClear: () => _resetToHome(clearText: true),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -582,9 +630,14 @@ class _SearchPageState extends State<SearchPage> {
   void _onSourceSelected(String nextSourceKey) {
     if (_selectedSourceKey == nextSourceKey) return;
     setState(() => _selectedSourceKey = nextSourceKey);
-    final pendingQuery = _controller.text.trim();
-    if (_searched && pendingQuery.isNotEmpty) {
+    if (!_searched) return;
+    final pendingQuery = _controller.text.trim().isNotEmpty
+        ? _controller.text.trim()
+        : _activeQuery;
+    if (pendingQuery.isNotEmpty) {
       unawaited(_doSearch(pendingQuery));
+    } else {
+      _resetToHome();
     }
   }
 
@@ -595,14 +648,58 @@ class _SearchPageState extends State<SearchPage> {
     return ComicSource.find(key)?.getThumbnailLoadingConfig?.call(url);
   }
 
+  Widget _buildTagSuggestions(String query) {
+    final suggestions = query.length >= 2
+        ? TagTranslator.instance.suggestTags(query, limit: 8)
+        : const <TagSuggestion>[];
+    if (suggestions.isEmpty) return const SizedBox.shrink();
+    final useZhTag = const {'jm', 'picacg', 'htmanga'}.contains(
+      _effectiveSourceKey,
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.md,
+        AppSpacing.xs,
+      ),
+      color: context.semanticColors.surfaceMuted,
+      child: Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xxs,
+        children: [
+          for (final s in suggestions)
+            ActionChip(
+              key: ValueKey<String>('tag-suggest-${s.tag}'),
+              label: Text(
+                '${s.translated} · ${s.tag}',
+                style: AppTypography.meta(context),
+              ),
+              visualDensity: VisualDensity.compact,
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadius.pill(28),
+              ),
+              onPressed: () {
+                final nextQuery = useZhTag ? s.translated : s.tag;
+                _controller.text = nextQuery;
+                _doSearch(nextQuery);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildBodyContent() {
+    final query = _controller.text.trim();
+    final showSuggestions =
+        query.length >= 2 &&
+        (!_searched || (_focus.hasFocus && query != _activeQuery));
     if (_loading) {
-      return const Center(
-        child: SizedBox(
-          width: 300,
-          height: 400,
-          child: LoadingGrid(crossAxisCount: 3, itemCount: 6),
-        ),
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomContentInset(context)),
+        child: const LoadingGrid(crossAxisCount: 3, itemCount: 9),
       );
     }
     if (_searched) {
@@ -631,7 +728,11 @@ class _SearchPageState extends State<SearchPage> {
           },
         );
       }
-      if (_results.isEmpty) {
+      final activeKey = _effectiveSourceKey;
+      final visibleResults = activeKey == 'all'
+          ? _results
+          : _results.where((i) => i.sourceKey == activeKey).toList();
+      if (visibleResults.isEmpty) {
         return EmptyState(
           icon: Icons.search_off_rounded,
           title: '未找到相关漫画',
@@ -644,12 +745,9 @@ class _SearchPageState extends State<SearchPage> {
           },
         );
       }
-      final activeKey = _effectiveSourceKey;
-      final visibleResults = activeKey == 'all'
-          ? _results
-          : _results.where((i) => i.sourceKey == activeKey).toList();
       return Column(
         children: [
+          if (showSuggestions) _buildTagSuggestions(query),
           if (_failedSources.isNotEmpty)
             Container(
               width: double.infinity,
@@ -681,7 +779,8 @@ class _SearchPageState extends State<SearchPage> {
             child: ComicGrid(
               items: visibleResults,
               loading: _loadingMore,
-              onLoadMore: _hasMore ? _loadMore : null,
+              onRefresh: () => _doSearch(_activeQuery),
+              onLoadMore: _loadMore,
               hasMore: _hasMore,
               coverHeadersBuilder: _coverHeaders,
               padding: EdgeInsets.fromLTRB(
@@ -696,45 +795,9 @@ class _SearchPageState extends State<SearchPage> {
         ],
       );
     }
-    final query = _controller.text.trim();
-    final suggestions = query.length >= 2
-        ? TagTranslator.instance.suggestTags(query, limit: 8)
-        : const <TagSuggestion>[];
     return Column(
       children: [
-        if (suggestions.isNotEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.xs,
-              AppSpacing.md,
-              AppSpacing.xs,
-            ),
-            color: context.semanticColors.surfaceMuted,
-            child: Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xxs,
-              children: [
-                for (final s in suggestions)
-                  ActionChip(
-                    key: ValueKey<String>('tag-suggest-${s.tag}'),
-                    label: Text(
-                      '${s.translated} · ${s.tag}',
-                      style: AppTypography.meta(context),
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadius.pill(28),
-                    ),
-                    onPressed: () {
-                      _controller.text = s.tag;
-                      _doSearch(s.tag);
-                    },
-                  ),
-              ],
-            ),
-          ),
+        if (showSuggestions) _buildTagSuggestions(query),
         Expanded(
           child: _SearchHome(
             onHistoryTap: (kw) {
@@ -766,12 +829,14 @@ class _SearchField extends StatelessWidget {
     required this.focus,
     required this.onSubmitted,
     required this.onClear,
+    this.autofocus = true,
   });
 
   final TextEditingController controller;
   final FocusNode focus;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onClear;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -797,7 +862,7 @@ class _SearchField extends StatelessWidget {
               focusNode: focus,
               textInputAction: TextInputAction.search,
               onSubmitted: onSubmitted,
-              autofocus: true,
+              autofocus: autofocus,
               style: TextStyle(color: context.primaryTextColor, fontSize: 14),
               decoration: InputDecoration(
                 hintText: '搜作品名、作者、标签或车号 (如 JM1494761)...',
@@ -863,12 +928,32 @@ class _SearchHomeState extends State<_SearchHome> {
   }
 
   Future<void> _loadHotTags() async {
+    final eligible = ComicSource.sources
+        .where(
+          (s) =>
+              s.searchPageData?.loadHotTags != null &&
+              !(s.requiresLoginForBrowsing && !s.isLogin),
+        )
+        .toList(growable: false);
     final tags = <String>{};
-    for (final s in ComicSource.sources) {
-      if (s.searchPageData?.loadHotTags == null) continue;
-      final res = await s.searchPageData!.loadHotTags!();
-      if (!res.error && res.dataOrNull != null) {
-        tags.addAll(res.data);
+    if (eligible.isNotEmpty) {
+      final responses = await Future.wait([
+        for (final s in eligible)
+          () async {
+            try {
+              final res = await s.searchPageData!
+                  .loadHotTags!()
+                  .timeout(const Duration(seconds: 8));
+              return !res.error && res.dataOrNull != null
+                  ? res.data
+                  : const <String>[];
+            } catch (_) {
+              return const <String>[];
+            }
+          }(),
+      ]);
+      for (final list in responses) {
+        tags.addAll(list);
       }
     }
     if (tags.isEmpty) {

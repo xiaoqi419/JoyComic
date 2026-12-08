@@ -31,7 +31,7 @@ String _collapseWhitespace(String value) =>
     value.replaceAll(RegExp(r'\s+'), ' ').trim();
 
 int _extractFirstInt(String raw) {
-  final match = RegExp(r'\d+').firstMatch(raw);
+  final match = RegExp(r'\d+').firstMatch(raw.replaceAll(',', ''));
   return match == null ? 0 : (int.tryParse(match.group(0)!) ?? 0);
 }
 
@@ -122,21 +122,31 @@ HtHomePageData parseHtHomePage(String html, String baseUrl) {
       if (_parseBriefItem(el, baseUrl) case final item?) item,
   ];
 
-  var maxPage = 1;
-  if (searchPage) {
-    final totalEl = document.querySelector('p.result > b');
-    final totalCount = _extractFirstInt(totalEl?.text ?? '');
-    if (totalCount > 0 && comics.isNotEmpty) {
-      maxPage = (totalCount / comics.length).ceil();
+  var paginatorMaxPage = 1;
+  final pageLinks = document.querySelectorAll('div.paginator > a, div.f_left.paginator > a');
+  for (final link in pageLinks) {
+    final parsed = int.tryParse(link.text.trim());
+    if (parsed != null && parsed > paginatorMaxPage) {
+      paginatorMaxPage = parsed;
     }
-  } else {
-    final pageLinks = document.querySelectorAll('div.paginator > a, div.f_left.paginator > a');
-    for (final link in pageLinks) {
-      final parsed = int.tryParse(link.text.trim());
-      if (parsed != null && parsed > maxPage) {
-        maxPage = parsed;
+  }
+
+  var maxPage = paginatorMaxPage;
+  if (searchPage) {
+    var totalCount = 0;
+    for (final totalEl in document.querySelectorAll('p.result > b')) {
+      final candidate = _extractFirstInt(totalEl.text);
+      if (candidate > 0) {
+        totalCount = candidate;
+        break;
       }
     }
+    final countMaxPage = (totalCount > 0 && comics.isNotEmpty)
+        ? (totalCount / math.max(comics.length, 24)).ceil()
+        : 0;
+    maxPage = math.max(1, math.max(countMaxPage, paginatorMaxPage));
+  } else {
+    maxPage = math.max(1, paginatorMaxPage);
   }
 
   return (comics: comics, maxPage: maxPage < 1 ? 1 : maxPage);

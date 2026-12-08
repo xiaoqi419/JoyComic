@@ -45,6 +45,47 @@ class HitomiSearchEngine {
   final Map<String, Uint8List> _nodeCache = <String, Uint8List>{};
   final Map<String, List<int>> _queryIdsCache = <String, List<int>>{};
 
+  static const Set<String> _knownNamespaces = <String>{
+    'female',
+    'male',
+    'tag',
+    'artist',
+    'group',
+    'series',
+    'parody',
+    'character',
+    'type',
+    'language',
+  };
+
+  static List<String> _tokenizeQuery(String input) {
+    final trimmed = input.trim().toLowerCase();
+    if (trimmed.isEmpty) return const <String>[];
+    if (!trimmed.contains('"') && !trimmed.contains(' -')) {
+      final singleNs = RegExp(r'^([a-z]+):([^:]+)$').firstMatch(trimmed);
+      if (singleNs != null && _knownNamespaces.contains(singleNs.group(1))) {
+        final val = singleNs.group(2)!.replaceAll('_', ' ').trim();
+        if (val.isNotEmpty) {
+          return <String>['${singleNs.group(1)}:$val'];
+        }
+      }
+    }
+    final tokens = <String>[];
+    final pattern = RegExp(r'(?:-?[a-z]+:"[^"]*"|-"[^"]*"|"[^"]+"|\S+)');
+    for (final m in pattern.allMatches(trimmed)) {
+      var token = m.group(0)!;
+      if (token.startsWith('"') && token.endsWith('"') && token.length >= 2) {
+        token = token.substring(1, token.length - 1);
+      } else {
+        token = token.replaceAll('"', '');
+      }
+      if (token.isNotEmpty) {
+        tokens.add(token);
+      }
+    }
+    return tokens;
+  }
+
   Future<List<int>> searchIds(String keyword, {required String baseDomain}) async {
     final trimmed = keyword.trim();
     if (trimmed.isEmpty) {
@@ -56,7 +97,7 @@ class HitomiSearchEngine {
     final cached = _queryIdsCache[cacheKey];
     if (cached != null) return cached;
 
-    final rawTerms = trimmed.toLowerCase().split(RegExp(r'\s+'));
+    final rawTerms = _tokenizeQuery(trimmed);
     final negativeTerms = <String>[];
     final positiveTerms = <String>[];
     final languageTerms = <String>[];
@@ -120,10 +161,12 @@ class HitomiSearchEngine {
       }
     }
 
-    if (_queryIdsCache.length >= 32) {
-      _queryIdsCache.remove(_queryIdsCache.keys.first);
+    if (results.isNotEmpty) {
+      if (_queryIdsCache.length >= 32) {
+        _queryIdsCache.remove(_queryIdsCache.keys.first);
+      }
+      _queryIdsCache[cacheKey] = List<int>.unmodifiable(results);
     }
-    _queryIdsCache[cacheKey] = List<int>.unmodifiable(results);
     return results;
   }
 
@@ -170,7 +213,8 @@ class HitomiSearchEngine {
         final full = Uri.encodeComponent('$ns:$val');
         return (await _fetchNozomi('tag/$full-all.nozomi')) ?? const <int>[];
       }
-      return (await _fetchNozomi('$ns/$encodedVal-all.nozomi')) ??
+      final pathNs = ns == 'parody' ? 'series' : ns;
+      return (await _fetchNozomi('$pathNs/$encodedVal-all.nozomi')) ??
           const <int>[];
     }
 
@@ -258,9 +302,6 @@ class HitomiSearchEngine {
     final subnodes = <int>[];
     for (var i = 0; i < subnodeCount && pos + 8 <= data.length; i++) {
       final addr = view.getUint64(pos, Endian.big);
-      if (i != 0 && subnodes.isNotEmpty && addr < subnodes.last) {
-        continue;
-      }
       pos += 8;
       subnodes.add(addr);
     }

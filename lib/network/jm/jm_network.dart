@@ -1195,7 +1195,7 @@ class JmNetwork {
     int page,
     String order,
   ) async {
-    var kw = keyword.trim().replaceAll('  ', ' ');
+    var kw = keyword.trim().replaceAll(RegExp(r'\s+'), ' ');
     kw = Uri.encodeComponent(kw).replaceAll('%20', '+');
     String url;
     if (page != 1) {
@@ -1216,6 +1216,22 @@ class JmNetwork {
       final comic = JmComicBrief.fromJson(jsonMap(rawComic));
       if (comic.id.isEmpty) continue;
       comics.add(comic);
+    }
+    if (comics.isEmpty) {
+      final redirectAid = jsonString(data['redirect_aid']).trim();
+      if (redirectAid.isNotEmpty && redirectAid != '0') {
+        final infoRes = await getComicInfo(redirectAid);
+        if (!infoRes.error) {
+          final info = infoRes.data;
+          final brief = JmComicBrief(
+            id: info.id,
+            author: info.author.join(', '),
+            name: info.name,
+            rawDescription: info.description,
+          );
+          return Res(<JmComicBrief>[brief], subData: 1);
+        }
+      }
     }
     final total = jsonInt(data['total']);
     return Res(comics, subData: total > 0 ? total : null);

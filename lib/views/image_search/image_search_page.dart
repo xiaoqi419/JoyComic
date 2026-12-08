@@ -246,6 +246,13 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
     );
   }
 
+  Map<String, dynamic>? _coverHeaders(ComicGridItem item) {
+    final url = item.coverUrl?.trim() ?? '';
+    final key = item.sourceKey?.trim() ?? '';
+    if (url.isEmpty || key.isEmpty) return null;
+    return ComicSource.find(key)?.getThumbnailLoadingConfig?.call(url);
+  }
+
   Future<void> _openExternal(String value) async {
     final uri = Uri.tryParse(value);
     if (uri == null ||
@@ -330,6 +337,7 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
                       items: _internalResults,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
+                      coverHeadersBuilder: _coverHeaders,
                       onItemTap: (item) => context.push(
                         detailComicRoute(
                           sourceKey: item.sourceKey ?? 'jm',

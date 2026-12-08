@@ -299,4 +299,158 @@ b: '1796630402/'
     );
     expect(intersected, <int>[200, 100]);
   });
+
+  test('HitomiSearchEngine handles non-monotonic B-tree subnodes and namespaced nozomi queries', () async {
+    Uint8List encodeNode({
+      required List<({List<int> key, int offset, int length})> entries,
+      required List<int> subnodes,
+    }) {
+      final out = BytesBuilder();
+      void writeInt32(int v) =>
+          out.add((ByteData(4)..setInt32(0, v, Endian.big)).buffer.asUint8List());
+      void writeUint64(int v) =>
+          out.add((ByteData(8)..setUint64(0, v, Endian.big)).buffer.asUint8List());
+
+      writeInt32(entries.length);
+      for (final e in entries) {
+        writeInt32(e.key.length);
+        out.add(e.key);
+      }
+      writeInt32(entries.length);
+      for (final e in entries) {
+        writeUint64(e.offset);
+        writeInt32(e.length);
+      }
+      for (var i = 0; i < 17; i++) {
+        writeUint64(i < subnodes.length ? subnodes[i] : 0);
+      }
+      return out.toBytes();
+    }
+
+    Uint8List encodeIdList(List<int> ids) {
+      final out = BytesBuilder();
+      out.add((ByteData(4)..setInt32(0, ids.length, Endian.big)).buffer.asUint8List());
+      for (final id in ids) {
+        out.add((ByteData(4)..setInt32(0, id, Endian.big)).buffer.asUint8List());
+      }
+      return out.toBytes();
+    }
+
+    // Subnode at slot 1 is intentionally smaller than slot 0 (non-monotonic layout).
+    final targetHash = sha256.convert(utf8.encode('kanna')).bytes.sublist(0, 4);
+    final pivotLower = <int>[
+      if (targetHash[0] > 0) targetHash[0] - 1 else 0,
+      0,
+      0,
+      0,
+    ];
+    final pivotUpper = <int>[
+      if (targetHash[0] < 255) targetHash[0] + 1 else 255,
+      255,
+      255,
+      255,
+    ];
+    // Guarantee key sits strictly between pivotLower and pivotUpper.
+    final rootNode = encodeNode(
+      entries: [
+        (key: pivotLower, offset: 0, length: 0),
+        (key: pivotUpper, offset: 0, length: 0),
+      ],
+      subnodes: <int>[5000, 1200, 9000],
+    );
+    final kannaData = encodeIdList(<int>[888, 777]);
+    final leafNode = encodeNode(
+      entries: [(key: targetHash, offset: 300, length: kannaData.length)],
+      subnodes: const <int>[],
+    );
+
+    final fetchedNozomiPaths = <String>[];
+    final engine = HitomiSearchEngine(
+      fetchPlain: (_) async => '1796694644',
+      fetchRange: (url, start, end) async {
+        if (url.endsWith('.index')) {
+          if (start == 0) return rootNode;
+          if (start == 1200) return leafNode;
+          return null;
+        }
+        if (start == 300) return kannaData;
+        return null;
+      },
+      fetchNozomi: (path) async {
+        fetchedNozomiPaths.add(path);
+        if (path == 'tag/female%3Abig%20breasts-all.nozomi') {
+          return <int>[500, 400];
+        }
+        if (path == 'series/blue%20archive-all.nozomi') {
+          return <int>[900, 800];
+        }
+        return null;
+      },
+    );
+
+    expect(
+      await engine.searchIds('kanna', baseDomain: hitomiDefaultBaseDomain),
+      <int>[888, 777],
+    );
+    expect(
+      await engine.searchIds('female:big breasts', baseDomain: hitomiDefaultBaseDomain),
+      <int>[500, 400],
+    );
+    expect(
+      await engine.searchIds('parody:blue archive', baseDomain: hitomiDefaultBaseDomain),
+      <int>[900, 800],
+    );
+    expect(fetchedNozomiPaths, contains('tag/female%3Abig%20breasts-all.nozomi'));
+    expect(fetchedNozomiPaths, contains('series/blue%20archive-all.nozomi'));
+
+    // Non-404 transient error propagates rather than being cached as empty.
+    var failNetwork = true;
+    final dio = Dio();
+    dio.httpClientAdapter = _FailingThenRecoveringNozomiAdapter(() => failNetwork);
+    final hitomiClient = HitomiNetwork(dio: dio);
+
+    final errRes = await hitomiClient.search('parody:blue archive', 1);
+    expect(errRes.error, isTrue);
+
+    failNetwork = false;
+    final okRes = await hitomiClient.search('parody:blue archive', 1);
+    expect(okRes.error, isFalse);
+    expect(okRes.data.single.id, '900');
+  });
+}
+
+class _FailingThenRecoveringNozomiAdapter implements HttpClientAdapter {
+  _FailingThenRecoveringNozomiAdapter(this.shouldFail);
+
+  final bool Function() shouldFail;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final url = options.uri.toString();
+    if (shouldFail()) {
+      throw DioException(
+        requestOptions: options,
+        type: DioExceptionType.connectionTimeout,
+        message: 'simulated network timeout',
+      );
+    }
+    if (url.contains('galleriesindex/version')) {
+      return ResponseBody.fromString('1796694644', 200);
+    }
+    if (url.contains('series/blue%20archive-all.nozomi')) {
+      final bytes = ByteData(4)..setInt32(0, 900, Endian.big);
+      return ResponseBody.fromBytes(bytes.buffer.asUint8List(), 200);
+    }
+    if (url.contains('galleryblock/900.html')) {
+      return ResponseBody.fromString(_sampleGalleryBlock.replaceAll('3104821', '900'), 200);
+    }
+    return ResponseBody.fromString('', 404);
+  }
 }
