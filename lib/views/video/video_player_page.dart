@@ -178,6 +178,17 @@ bool isCurrentGenerationResource<T extends Object>(
 
 Key videoWebViewKey(String url) => ValueKey<String>(url);
 
+typedef MediaKitWidgetBuilder =
+    Widget Function(
+      BuildContext context,
+      String source,
+      String mediaKey,
+      Duration initialPosition,
+      void Function(String mediaKey, Duration position, Duration duration)
+          onProgress,
+      VoidCallback onFailure,
+    );
+
 class VideoPlayerPage extends StatefulWidget {
   const VideoPlayerPage({
     super.key,
@@ -192,6 +203,7 @@ class VideoPlayerPage extends StatefulWidget {
     this.macCmsLoader,
     this.historyHelper,
     this.directPlayerBuilder,
+    this.mediaKitBuilder,
     this.directHlsWebViewBuilder,
     this.webViewBuilder,
     this.externalLauncher,
@@ -213,6 +225,7 @@ class VideoPlayerPage extends StatefulWidget {
   final UnifiedVideoDetailLoader? macCmsLoader;
   final VideoHistoryHelper? historyHelper;
   final DirectVideoPlayerBuilder? directPlayerBuilder;
+  final MediaKitWidgetBuilder? mediaKitBuilder;
   final DirectHlsWebViewBuilder? directHlsWebViewBuilder;
   final VideoWebViewBuilder? webViewBuilder;
   final ExternalVideoLauncher? externalLauncher;
@@ -607,7 +620,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     );
   }
 
-  void _recordPlaybackProgress(Duration position, Duration duration) {
+  String get _activeMediaKey => '$_selectedLineIndex:$_selectedEpisodeIndex';
+
+  void _recordPlaybackProgress(
+    String mediaKey,
+    Duration position,
+    Duration duration,
+  ) {
+    if (mediaKey != _activeMediaKey) return;
     _saveHistoryRecord(position: position, duration: duration);
   }
 
@@ -1052,8 +1072,20 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       if (builder != null) {
         return builder(context, source, onFailure);
       }
+      final mkBuilder = widget.mediaKitBuilder;
+      if (mkBuilder != null) {
+        return mkBuilder(
+          context,
+          source,
+          _activeMediaKey,
+          _resumePosition,
+          _recordPlaybackProgress,
+          onFailure,
+        );
+      }
       return MediaKitVideoPlayer(
         key: ValueKey<String>('mk:${_sourceType.key}:${widget.videoId}'),
+        mediaKey: _activeMediaKey,
         source: source,
         httpHeaders: _sourceType == VideoSourceType.jm && _fullUrl.isNotEmpty
             ? <String, String>{'Referer': _fullUrl}

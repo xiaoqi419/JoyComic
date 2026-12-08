@@ -14,7 +14,9 @@ import '../providers/reader_provider.dart' hide ReaderImage;
 import '../utils/reader_utils.dart';
 
 class ReaderAppBar extends StatelessWidget {
-  const ReaderAppBar({super.key});
+  const ReaderAppBar({super.key, this.imageFavoritesHelper});
+
+  final ImageFavoritesHelper? imageFavoritesHelper;
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +113,10 @@ class ReaderAppBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                _BookmarkCurrentPageButton(foreground: foreground),
+                _BookmarkCurrentPageButton(
+                  foreground: foreground,
+                  helper: imageFavoritesHelper,
+                ),
                 IconButton(
                   key: const Key('reader-logs-expanded'),
                   tooltip: '查看诊断日志',
@@ -138,9 +143,10 @@ class ReaderAppBar extends StatelessWidget {
 }
 
 class _BookmarkCurrentPageButton extends StatefulWidget {
-  const _BookmarkCurrentPageButton({required this.foreground});
+  const _BookmarkCurrentPageButton({required this.foreground, this.helper});
 
   final Color foreground;
+  final ImageFavoritesHelper? helper;
 
   @override
   State<_BookmarkCurrentPageButton> createState() =>
@@ -152,9 +158,9 @@ class _BookmarkCurrentPageButtonState
   void _toggle(BuildContext context) {
     final reader = context.reader;
     if (reader.images.isEmpty) return;
-    final pageIdx = reader.pageNo.clamp(0, reader.images.length - 1);
+    final pageIdx = reader.singlePageNo.clamp(0, reader.images.length - 1);
     final imageUrl = reader.images[pageIdx].url;
-    final helper = ImageFavoritesHelper();
+    final helper = widget.helper ?? ImageFavoritesHelper();
     try {
       final saved = helper.isFavorited(
         sourceKey: reader.sourceKey,
@@ -192,14 +198,16 @@ class _BookmarkCurrentPageButtonState
 
   @override
   Widget build(BuildContext context) {
-    final state = context.selector((p) => (p.pageNo, p.chapter.id, p.images));
+    final state = context.selector(
+      (p) => (p.singlePageNo, p.chapter.id, p.images),
+    );
     final images = state.$3;
     if (images.isEmpty) return const SizedBox.shrink();
     final pageIdx = state.$1.clamp(0, images.length - 1);
     final reader = context.reader;
     var isSaved = false;
     try {
-      isSaved = ImageFavoritesHelper().isFavorited(
+      isSaved = (widget.helper ?? ImageFavoritesHelper()).isFavorited(
         sourceKey: reader.sourceKey,
         comicId: reader.id,
         epId: state.$2,

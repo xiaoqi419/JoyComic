@@ -9,6 +9,7 @@ import 'package:joycomic/network/domain_health.dart';
 import 'package:joycomic/network/maccms/maccms_video_models.dart';
 import 'package:joycomic/network/maccms/maccms_video_network.dart';
 import 'package:joycomic/views/video/video_player_page.dart';
+import 'package:joycomic/views/video/widgets/media_kit_video_player.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
@@ -199,6 +200,39 @@ void main() {
         trustJmHosts: false,
       );
       expect(loopback, isFalse);
+    });
+
+    test('resolveMediaKitResumePosition preserves live position across quality switches', () {
+      const twoMinutes = Duration(minutes: 2);
+      const twoTwenty = Duration(minutes: 2, seconds: 20);
+      const initialEntry = Duration(seconds: 15);
+
+      // Switching from auto -> 720p keeps live 2:00 position.
+      final toQuality = resolveMediaKitResumePosition(
+        isSameMedia: true,
+        livePosition: twoMinutes,
+        pendingSeekPosition: initialEntry,
+        widgetInitialPosition: initialEntry,
+      );
+      expect(toQuality, twoMinutes);
+
+      // Switching back from 720p -> auto keeps live 2:20 position.
+      final backToAuto = resolveMediaKitResumePosition(
+        isSameMedia: true,
+        livePosition: twoTwenty,
+        pendingSeekPosition: twoMinutes,
+        widgetInitialPosition: initialEntry,
+      );
+      expect(backToAuto, twoTwenty);
+
+      // Switching to a new episode uses the new episode's initialPosition (e.g. 0).
+      final nextEpisode = resolveMediaKitResumePosition(
+        isSameMedia: false,
+        livePosition: twoTwenty,
+        pendingSeekPosition: twoMinutes,
+        widgetInitialPosition: Duration.zero,
+      );
+      expect(nextEpisode, Duration.zero);
     });
   });
 }

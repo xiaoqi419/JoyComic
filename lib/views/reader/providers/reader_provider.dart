@@ -208,6 +208,9 @@ class ReaderProvider extends ChangeNotifier {
   int get pageNo =>
       _readMode.isDoublePage ? toCorrectMultiPageNo(_pageNo, 2) : _pageNo;
 
+  /// 当前页的原始 0-based 单页图片索引（不受双页合并影响）。
+  int get singlePageNo => _pageNo;
+
   /// 设置当前页码（始终存储原始单页索引）。
   set pageNo(int index) => onPageNoChanged(index);
 

@@ -1574,4 +1574,84 @@ void main() {
     expect(seenSources, everyElement('https://cdn.example/ok.m3u8'));
     expect(find.text('播放地址安全校验未通过或域名解析失败'), findsOneWidget);
   });
+
+  testWidgets('VideoPlayerPage drops stale episode progress callbacks after episode switch (V-01)', (
+    tester,
+  ) async {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    JoyDatabase.migrateCore(db);
+    final history = VideoHistoryHelper(db);
+
+    String? currentMediaKey;
+    void Function(String, Duration, Duration)? currentOnProgress;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'v01-check',
+          sourceKey: 'picacg',
+          historyHelper: history,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'v01-check',
+              title: 'V01 Test',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'main',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://cdn.example/ep1.m3u8',
+                      index: 0,
+                    ),
+                    VideoPlayEpisode(
+                      name: '第2集',
+                      url: 'https://cdn.example/ep2.m3u8',
+                      index: 1,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (_, source, mediaKey, initialPosition, onProgress, __) {
+            currentMediaKey = mediaKey;
+            currentOnProgress = onProgress;
+            return Text('mk:$mediaKey:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(currentMediaKey, '0:0');
+    currentOnProgress!(
+      '0:0',
+      const Duration(minutes: 2),
+      const Duration(minutes: 10),
+    );
+    expect(history.find('picacg', 'v01-check')!.positionMs, 120000);
+
+    await tester.ensureVisible(find.byKey(const Key('video-ep-1')));
+    await tester.tap(find.byKey(const Key('video-ep-1')));
+    await tester.pumpAndSettle();
+
+    expect(currentMediaKey, '0:1');
+    // Delayed callback from Episode 1 must NOT overwrite Episode 2 progress.
+    currentOnProgress!(
+      '0:0',
+      const Duration(minutes: 2, seconds: 5),
+      const Duration(minutes: 10),
+    );
+
+    final afterSwitch = history.find('picacg', 'v01-check')!;
+    expect(afterSwitch.episodeIndex, 1);
+    expect(afterSwitch.episodeName, '第2集');
+    expect(afterSwitch.positionMs, 0);
+  });
 }

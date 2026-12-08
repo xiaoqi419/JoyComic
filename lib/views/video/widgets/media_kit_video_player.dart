@@ -11,11 +11,24 @@ import '../../../foundation/log.dart';
 import '../../../theme/app_gradients.dart';
 import '../../../theme/app_theme_context.dart';
 
+Duration resolveMediaKitResumePosition({
+  required bool isSameMedia,
+  required Duration livePosition,
+  required Duration pendingSeekPosition,
+  required Duration widgetInitialPosition,
+}) {
+  if (isSameMedia) {
+    return livePosition > Duration.zero ? livePosition : pendingSeekPosition;
+  }
+  return widgetInitialPosition;
+}
+
 class MediaKitVideoPlayer extends StatefulWidget {
   const MediaKitVideoPlayer({
     super.key,
     required this.source,
     required this.onFailure,
+    this.mediaKey = '',
     this.httpHeaders = const <String, String>{},
     this.title = '',
     this.initialPosition = Duration.zero,
@@ -32,6 +45,7 @@ class MediaKitVideoPlayer extends StatefulWidget {
 
   final String source;
   final VoidCallback onFailure;
+  final String mediaKey;
   final Map<String, String> httpHeaders;
   final String title;
   final Duration initialPosition;
@@ -42,7 +56,8 @@ class MediaKitVideoPlayer extends StatefulWidget {
   final VoidCallback? onOpenQuality;
   final VoidCallback? onOpenEpisodes;
   final VoidCallback? onOpenLines;
-  final void Function(Duration position, Duration duration)? onProgress;
+  final void Function(String mediaKey, Duration position, Duration duration)?
+      onProgress;
   final VoidCallback? onCompleted;
 
   @override
@@ -72,11 +87,14 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
   bool _longPressBoosting = false;
   bool _completedTriggered = false;
   bool _initialSeekApplied = false;
+  bool _openingSource = false;
 
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _buffer = Duration.zero;
   Duration _lastReportedPosition = Duration.zero;
+  Duration _pendingSeekPosition = Duration.zero;
+  String _activeMediaKey = '';
   double _playbackRate = 1.0;
   BoxFit _boxFit = BoxFit.contain;
 
@@ -105,6 +123,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
   @override
   void initState() {
     super.initState();
+    _activeMediaKey = widget.mediaKey;
+    _pendingSeekPosition = widget.initialPosition;
     _initPlayer();
   }
 
@@ -121,7 +141,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
 
       _subs.addAll(<StreamSubscription<dynamic>>[
         player.stream.playing.listen((value) {
-          if (!mounted) return;
+          if (!mounted || _openingSource) return;
           setState(() => _playing = value);
           if (value) {
             _scheduleAutoHide();
@@ -135,7 +155,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
           setState(() => _buffering = value);
         }),
         player.stream.position.listen((value) {
-          if (!mounted) return;
+          if (!mounted || _openingSource) return;
           if (_scrubValueMs == null) {
             setState(() => _position = value);
           } else {
@@ -150,7 +170,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
           }
         }),
         player.stream.duration.listen((value) {
-          if (!mounted) return;
+          if (!mounted || _openingSource) return;
           setState(() {
             _duration = value;
             if (value > Duration.zero) _hasFrame = true;
@@ -158,11 +178,13 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
           _applyInitialSeekIfNeeded();
         }),
         player.stream.buffer.listen((value) {
-          if (!mounted) return;
+          if (!mounted || _openingSource) return;
           setState(() => _buffer = value);
         }),
         player.stream.completed.listen((completed) {
-          if (!mounted || !completed || _completedTriggered) return;
+          if (!mounted || _openingSource || !completed || _completedTriggered) {
+            return;
+          }
           _completedTriggered = true;
           _emitProgress(force: true);
           widget.onCompleted?.call();
@@ -191,6 +213,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
     final player = _player;
     if (player == null) return;
     final generation = ++_openGeneration;
+    _openingSource = true;
     _reportedError = false;
     _completedTriggered = false;
     _initialSeekApplied = false;
@@ -223,6 +246,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
         play: true,
       );
       if (!mounted || generation != _openGeneration) return;
+      _openingSource = false;
       if (_playbackRate != 1.0) {
         await player.setRate(_playbackRate);
       }
@@ -230,6 +254,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
       _scheduleAutoHide();
     } catch (error, stackTrace) {
       if (!mounted || generation != _openGeneration) return;
+      _openingSource = false;
       Log.e('media_kit open failed', error: error, stackTrace: stackTrace);
       _triggerFailure();
     }
@@ -237,16 +262,18 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
 
   void _applyInitialSeekIfNeeded() {
     if (_initialSeekApplied) return;
-    final initial = widget.initialPosition;
-    if (initial <= const Duration(seconds: 2)) {
+    final target = _pendingSeekPosition;
+    if (target <= const Duration(seconds: 2)) {
       _initialSeekApplied = true;
+      _pendingSeekPosition = Duration.zero;
       return;
     }
     if (_duration <= Duration.zero) return;
     _initialSeekApplied = true;
-    final clamped = initial >= _duration - const Duration(seconds: 5)
+    _pendingSeekPosition = Duration.zero;
+    final clamped = target >= _duration - const Duration(seconds: 5)
         ? Duration.zero
-        : initial;
+        : target;
     if (clamped > Duration.zero) {
       unawaited(_player?.seek(clamped));
       _showNotice('已续播至 ${_formatDuration(clamped)}');
@@ -260,6 +287,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
   }
 
   void _emitProgress({bool force = false}) {
+    if (_openingSource) return;
     final callback = widget.onProgress;
     if (callback == null || _duration <= Duration.zero) return;
     if (!force &&
@@ -268,16 +296,27 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> {
       return;
     }
     _lastReportedPosition = _position;
-    callback(_position, _duration);
+    callback(_activeMediaKey, _position, _duration);
   }
 
   @override
   void didUpdateWidget(covariant MediaKitVideoPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) {
-      _emitProgress(force: true);
+    final isNewMediaKey = oldWidget.mediaKey != widget.mediaKey;
+    final isSourceChanged = oldWidget.source != widget.source;
+    if (isNewMediaKey || isSourceChanged) {
+      if (!_openingSource && _duration > Duration.zero) {
+        oldWidget.onProgress?.call(oldWidget.mediaKey, _position, _duration);
+      }
+      _pendingSeekPosition = resolveMediaKitResumePosition(
+        isSameMedia: !isNewMediaKey,
+        livePosition: _position,
+        pendingSeekPosition: _pendingSeekPosition,
+        widgetInitialPosition: widget.initialPosition,
+      );
+      _activeMediaKey = widget.mediaKey;
       _lastReportedPosition = Duration.zero;
-      unawaited(_openCurrentSource());
+      unawaited(_openCurrentSource(notify: true));
     }
     if (oldWidget.isFullscreen && !widget.isFullscreen && _locked) {
       setState(() => _locked = false);
