@@ -57,6 +57,12 @@ BaseOptions buildHeaders({
   final nonce = createNonce();
   final time = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
   final signature = createSignature(urlPath, nonce, time, method.toUpperCase());
+  final cleanToken = token.trim();
+  final cleanPath = urlPath.split('?').first.toLowerCase();
+  final isPublicAuthPath =
+      cleanPath == 'auth/sign-in' ||
+      cleanPath == 'auth/register' ||
+      cleanPath == 'auth/forgot-password';
 
   return BaseOptions(
     connectTimeout: const Duration(seconds: 6),
@@ -68,7 +74,8 @@ BaseOptions buildHeaders({
       'api-key': picacgApiKey,
       'accept': 'application/vnd.picacomic.com.v1+json',
       'app-channel': channel,
-      'authorization': token,
+      if (cleanToken.isNotEmpty && !isPublicAuthPath)
+        'authorization': cleanToken,
       'time': time,
       'nonce': nonce,
       'app-version': '2.2.1.3.3.4',

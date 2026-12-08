@@ -1637,18 +1637,17 @@ class JmNetwork {
     final imageBase = state?.imageBaseUrl ?? jmBuiltInImgUrls.first;
     final items = <JmVideoItem>[];
     for (final raw in rawList) {
-      if (raw is! Map) {
-        return const Res(null, errorMessage: '视频列表项目结构错误');
-      }
+      if (raw is! Map) continue;
       final item = JmVideoItem.fromJson(
         jsonMap(raw),
         imageBaseUrl: imageBase,
         videoType: normalizedType,
       );
-      if (item.id.isEmpty && item.title.isEmpty) {
-        return const Res(null, errorMessage: '视频列表项目为空');
-      }
+      if (item.id.isEmpty && item.title.isEmpty) continue;
       items.add(item);
+    }
+    if (rawList.isNotEmpty && items.isEmpty) {
+      return const Res(null, errorMessage: '视频列表响应结构错误');
     }
     final explicitTotal = jsonInt(
       data['total'] ?? data['total_count'] ?? data['count'],

@@ -84,6 +84,40 @@ Archive exportBackupArchive(Database database) {
         )
         .toList(),
   );
+  _addJsonFile(
+    archive,
+    'favorite_folders.json',
+    database
+        .select('SELECT name, created_at FROM favorite_folders')
+        .map(
+          (row) => <String, Object?>{
+            'name': row['name'],
+            'created_at': row['created_at'],
+          },
+        )
+        .toList(),
+  );
+  _addJsonFile(
+    archive,
+    'image_favorites.json',
+    database
+        .select('''
+          SELECT source_key, comic_id, comic_title, ep_id, page_index, image_url, created_at
+          FROM image_favorites
+          ''')
+        .map(
+          (row) => <String, Object?>{
+            'source_key': row['source_key'],
+            'comic_id': row['comic_id'],
+            'comic_title': row['comic_title'],
+            'ep_id': row['ep_id'],
+            'page_index': row['page_index'],
+            'image_url': row['image_url'],
+            'created_at': row['created_at'],
+          },
+        )
+        .toList(),
+  );
   return archive;
 }
 
@@ -147,6 +181,13 @@ void _importBackupFile(Database database, String name, String content) {
       final folder = rawFolder.isEmpty ? '默认收藏' : rawFolder;
       database.execute(
         '''
+        INSERT OR IGNORE INTO favorite_folders (name, created_at)
+        VALUES (?, ?)
+        ''',
+        <Object?>[folder, 0],
+      );
+      database.execute(
+        '''
         INSERT OR REPLACE INTO favorites
           (source_key, comic_id, title, cover_url, author, favorited_at, folder)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -172,6 +213,41 @@ void _importBackupFile(Database database, String name, String content) {
         VALUES (?, ?)
         ''',
         <Object?>[_stringValue(item, 'keyword'), _intValue(item, 'created_at')],
+      );
+    }
+    return;
+  }
+  if (name == 'favorite_folders.json') {
+    for (final item in _decodeBackupRows(name, content)) {
+      final folderName = _stringValue(item, 'name').trim();
+      if (folderName.isEmpty) continue;
+      database.execute(
+        '''
+        INSERT OR REPLACE INTO favorite_folders (name, created_at)
+        VALUES (?, ?)
+        ''',
+        <Object?>[folderName, _intValue(item, 'created_at')],
+      );
+    }
+    return;
+  }
+  if (name == 'image_favorites.json') {
+    for (final item in _decodeBackupRows(name, content)) {
+      database.execute(
+        '''
+        INSERT OR REPLACE INTO image_favorites
+          (source_key, comic_id, comic_title, ep_id, page_index, image_url, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        <Object?>[
+          _stringValue(item, 'source_key'),
+          _stringValue(item, 'comic_id'),
+          _stringValue(item, 'comic_title'),
+          _stringValue(item, 'ep_id'),
+          _intValue(item, 'page_index'),
+          _stringValue(item, 'image_url'),
+          _intValue(item, 'created_at'),
+        ],
       );
     }
   }

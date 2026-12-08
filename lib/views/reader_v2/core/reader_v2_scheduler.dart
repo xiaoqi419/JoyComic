@@ -19,6 +19,7 @@ final class ReaderV2Scheduler {
   final ReaderV2Session session;
   final int maxConcurrent;
   final List<_ReaderV2Job> _queue = <_ReaderV2Job>[];
+  final Set<_ReaderV2Job> _activeJobs = <_ReaderV2Job>{};
   final Map<String, Future<Object?>> _shared = <String, Future<Object?>>{};
   int _activeCount = 0;
   int _maxObservedActive = 0;
@@ -38,6 +39,7 @@ final class ReaderV2Scheduler {
     required int page,
     required ReaderV2Priority priority,
     required Future<T> Function() task,
+    void Function()? onCancel,
   }) {
     if (_disposed) {
       return Future<T>.error(
@@ -64,6 +66,7 @@ final class ReaderV2Scheduler {
       sequence: _sequence++,
       task: () async => task(),
       completer: completer,
+      onCancel: onCancel,
     );
     _shared[key] = completer.future;
     _queue.add(job);
@@ -87,6 +90,7 @@ final class ReaderV2Scheduler {
     while (_activeCount < maxConcurrent && _queue.isNotEmpty) {
       final job = _queue.removeAt(0);
       _activeCount += 1;
+      _activeJobs.add(job);
       if (_activeCount > _maxObservedActive) {
         _maxObservedActive = _activeCount;
       }
@@ -104,7 +108,13 @@ final class ReaderV2Scheduler {
       session.throwIfCancelled();
       final result = await job.task();
       session.throwIfCancelled();
-      if (!job.completer.isCompleted) {
+      if (job.cancelled) {
+        if (!job.completer.isCompleted) {
+          job.completer.completeError(
+            ReaderV2Cancelled(session.traceId, 'preload pruned'),
+          );
+        }
+      } else if (!job.completer.isCompleted) {
         job.completer.complete(result);
         session.record('complete', page: job.page);
       }
@@ -112,8 +122,11 @@ final class ReaderV2Scheduler {
       if (!job.completer.isCompleted) {
         job.completer.completeError(error, stackTrace);
       }
-      session.record('error', page: job.page, detail: '$error');
+      if (!job.cancelled) {
+        session.record('error', page: job.page, detail: '$error');
+      }
     } finally {
+      _activeJobs.remove(job);
       if (identical(_shared[job.key], job.completer.future)) {
         _shared.remove(job.key);
       }
@@ -124,7 +137,11 @@ final class ReaderV2Scheduler {
   }
 
   void prunePreloadOutside({required int minPage, required int maxPage}) {
-    if (_disposed || session.isCancelled || _queue.isEmpty) return;
+    if (_disposed ||
+        session.isCancelled ||
+        (_queue.isEmpty && _activeJobs.isEmpty)) {
+      return;
+    }
     final remaining = <_ReaderV2Job>[];
     var pruned = 0;
     for (final job in _queue) {
@@ -136,6 +153,7 @@ final class ReaderV2Scheduler {
         continue;
       }
       pruned++;
+      job.cancelled = true;
       if (!job.completer.isCompleted) {
         job.completer.completeError(
           ReaderV2Cancelled(session.traceId, 'preload pruned'),
@@ -145,16 +163,37 @@ final class ReaderV2Scheduler {
         _shared.remove(job.key);
       }
     }
+    if (pruned > 0) {
+      _queue
+        ..clear()
+        ..addAll(remaining);
+    }
+    for (final job in _activeJobs.toList()) {
+      final outOfWindow =
+          !job.cancelled &&
+          job.priority == ReaderV2Priority.preload &&
+          (job.page < minPage || job.page > maxPage);
+      if (!outOfWindow) continue;
+      pruned++;
+      job.cancelled = true;
+      if (identical(_shared[job.key], job.completer.future)) {
+        _shared.remove(job.key);
+      }
+      if (!job.completer.isCompleted) {
+        job.completer.completeError(
+          ReaderV2Cancelled(session.traceId, 'preload pruned'),
+        );
+      }
+      job.onCancel?.call();
+    }
     if (pruned == 0) return;
-    _queue
-      ..clear()
-      ..addAll(remaining);
     session.record('pruned', detail: 'count=$pruned window=$minPage..$maxPage');
     _completeIdleIfNeeded();
   }
 
   void _onSessionCancelled(ReaderV2Cancelled error) {
     for (final job in _queue) {
+      job.cancelled = true;
       if (!job.completer.isCompleted) {
         job.completer.completeError(error);
       }
@@ -163,6 +202,17 @@ final class ReaderV2Scheduler {
       }
     }
     _queue.clear();
+    for (final job in _activeJobs.toList()) {
+      if (job.cancelled) continue;
+      job.cancelled = true;
+      if (identical(_shared[job.key], job.completer.future)) {
+        _shared.remove(job.key);
+      }
+      if (!job.completer.isCompleted) {
+        job.completer.completeError(error);
+      }
+      job.onCancel?.call();
+    }
     _completeIdleIfNeeded();
   }
 
@@ -188,13 +238,14 @@ final class ReaderV2Scheduler {
 }
 
 final class _ReaderV2Job {
-  const _ReaderV2Job({
+  _ReaderV2Job({
     required this.key,
     required this.page,
     required this.priority,
     required this.sequence,
     required this.task,
     required this.completer,
+    this.onCancel,
   });
 
   final String key;
@@ -203,4 +254,6 @@ final class _ReaderV2Job {
   final int sequence;
   final Future<Object?> Function() task;
   final Completer<Object?> completer;
+  final void Function()? onCancel;
+  bool cancelled = false;
 }

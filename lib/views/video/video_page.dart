@@ -89,6 +89,12 @@ class _VideoPageState extends State<VideoPage> {
     });
   }
 
+  static String _itemIdentity(JmVideoItem item) {
+    final cleanId = item.id.trim();
+    if (cleanId.isNotEmpty) return cleanId;
+    return 'title:${item.title.trim()}';
+  }
+
   Future<void> _loadMore() async {
     if (_loadingMore || _items.length >= _total) return;
     final generation = _generation;
@@ -96,15 +102,27 @@ class _VideoPageState extends State<VideoPage> {
     final nextPage = _page + 1;
     final result = await _loadPage(nextPage);
     if (!mounted || generation != _generation) return;
+    if (result.error) {
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(result.errorMessageWithoutNull)),
+        );
+      return;
+    }
+    final seen = <String>{for (final item in _items) _itemIdentity(item)};
+    final added = <JmVideoItem>[];
+    for (final item in result.data.items) {
+      if (seen.add(_itemIdentity(item))) {
+        added.add(item);
+      }
+    }
     setState(() {
       _loadingMore = false;
-      if (result.error) {
-        _error = result.errorMessageWithoutNull;
-      } else {
-        _page = nextPage;
-        _items = <JmVideoItem>[..._items, ...result.data.items];
-        _total = result.data.total;
-      }
+      _page = nextPage;
+      _items = <JmVideoItem>[..._items, ...added];
+      _total = added.isEmpty ? _items.length : result.data.total;
     });
   }
 

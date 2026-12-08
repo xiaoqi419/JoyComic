@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,9 @@ import 'package:joycomic/network/jm/jm_network.dart';
 import 'package:joycomic/network/res.dart';
 import 'package:joycomic/network/source_state.dart';
 import 'package:joycomic/views/auth/login_page.dart';
+import 'package:pointycastle/api.dart' as pc;
+import 'package:pointycastle/block/aes.dart';
+import 'package:pointycastle/block/modes/ecb.dart';
 
 void main() {
   late Directory tempDirectory;
@@ -904,6 +908,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(loginResult, isTrue);
+  });
+
+  test('convertData decrypts valid PKCS7 JSON and rejects malformed payloads', () {
+    const secret = '170000000018comicAPPContent';
+    final keyBytes = utf8.encode(md5.convert(utf8.encode(secret)).toString());
+
+    String encryptWithRawBytes(List<int> raw) {
+      final cipher = ECBBlockCipher(AESEngine())
+        ..init(true, pc.KeyParameter(keyBytes));
+      final input = Uint8List.fromList(raw);
+      final output = Uint8List(input.length);
+      for (var offset = 0; offset < input.length; offset += 16) {
+        cipher.processBlock(input, offset, output, offset);
+      }
+      return base64Encode(output);
+    }
+
+    List<int> pkcs7Pad(List<int> raw) {
+      final pad = 16 - (raw.length % 16);
+      return <int>[...raw, ...List<int>.filled(pad, pad)];
+    }
+
+    const payload = '{"ok":true,"items":[1,2]}';
+    final validEncrypted = encryptWithRawBytes(pkcs7Pad(utf8.encode(payload)));
+    expect(convertData(validEncrypted, secret), payload);
+
+    expect(() => convertData('   ', secret), throwsFormatException);
+    expect(() => convertData('not*valid*base64', secret), throwsFormatException);
+    expect(() => convertData(base64Encode([1, 2, 3]), secret), throwsFormatException);
+
+    final badPadPlain = <int>[...utf8.encode('{"a":1}'), ...List<int>.filled(9, 99)];
+    expect(() => convertData(encryptWithRawBytes(badPadPlain), secret), throwsFormatException);
+
+    final nonJsonEncrypted = encryptWithRawBytes(pkcs7Pad(utf8.encode('not json')));
+    expect(() => convertData(nonJsonEncrypted, secret), throwsFormatException);
+  });
+
+  test('JM getVideos skips single malformed items instead of failing whole page', () async {
+    final network = JmNetwork(
+      getRequest: (url, {includeAvs = true}) async => const Res<dynamic>(<String, dynamic>{
+        'list': <dynamic>[
+          'bad-entry',
+          <String, dynamic>{'id': '', 'name': ''},
+          <String, dynamic>{'id': '42', 'name': 'Valid Episode', 'photo': 'cover.jpg'},
+        ],
+        'total': 3,
+      }),
+    );
+
+    final ok = await network.getVideos(page: 1, videoType: 'video');
+    expect(ok.error, isFalse);
+    expect(ok.data.items.map((item) => item.id).toList(), <String>['42']);
+
+    final allInvalid = JmNetwork(
+      getRequest: (url, {includeAvs = true}) async => const Res<dynamic>(<String, dynamic>{
+        'list': <dynamic>['only-bad', 123],
+      }),
+    );
+    final bad = await allInvalid.getVideos(page: 1, videoType: 'video');
+    expect(bad.error, isTrue);
   });
 }
 

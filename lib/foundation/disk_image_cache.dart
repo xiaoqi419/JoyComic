@@ -4,6 +4,7 @@
 /// naturally included in [CacheManager] size calculations and auto-cleanup.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io';
 
@@ -69,6 +70,15 @@ class DiskImageCache {
     }
   }
 
+  static const int defaultMaxBytes = 512 * 1024 * 1024;
+  static const int defaultPruneWriteInterval = 24;
+  static const Duration _staleTempAge = Duration(minutes: 10);
+
+  int maxBytes = defaultMaxBytes;
+  int pruneWriteInterval = defaultPruneWriteInterval;
+  int _writesSincePrune = 0;
+  Future<int>? _pruneInFlight;
+
   Future<void> write(String cacheKey, Uint8List bytes) async {
     final clean = cacheKey.trim();
     if (clean.isEmpty || bytes.isEmpty) return;
@@ -85,8 +95,73 @@ class DiskImageCache {
         await target.delete();
       }
       await tmp.rename(target.path);
+      _writesSincePrune += 1;
+      if (_writesSincePrune >= pruneWriteInterval) {
+        _writesSincePrune = 0;
+        unawaited(pruneIfNeeded());
+      }
     } catch (_) {
       // Cache writes are best-effort; never interrupt image display on I/O errors.
+    }
+  }
+
+  /// Evicts oldest cached files so total disk usage stays within [maxBytes].
+  /// Also removes orphaned `.tmp.` files older than 10 minutes.
+  Future<int> pruneIfNeeded({int? maxBytes}) {
+    final active = _pruneInFlight;
+    if (active != null) return active;
+    final limit = maxBytes ?? this.maxBytes;
+    final future = _pruneInternal(limitBytes: limit);
+    _pruneInFlight = future;
+    future.whenComplete(() {
+      if (identical(_pruneInFlight, future)) {
+        _pruneInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<int> _pruneInternal({required int limitBytes}) async {
+    if (limitBytes < 0) return 0;
+    try {
+      final dir = await _resolveDir();
+      if (dir == null || !await dir.exists()) return 0;
+
+      final now = DateTime.now();
+      final entries = <({File file, int size, DateTime modified})>[];
+      var totalBytes = 0;
+
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final stat = await entity.stat();
+        final path = entity.path;
+        if (path.contains('.tmp.')) {
+          if (now.difference(stat.modified) > _staleTempAge) {
+            try {
+              await entity.delete();
+            } catch (_) {}
+          }
+          continue;
+        }
+        entries.add((file: entity, size: stat.size, modified: stat.modified));
+        totalBytes += stat.size;
+      }
+
+      if (totalBytes <= limitBytes) return 0;
+
+      entries.sort((a, b) => a.modified.compareTo(b.modified));
+      var evictedBytes = 0;
+      for (final entry in entries) {
+        if (totalBytes <= limitBytes) break;
+        try {
+          await entry.file.delete();
+          totalBytes -= entry.size;
+          evictedBytes += entry.size;
+        } catch (_) {}
+      }
+      return evictedBytes;
+    } catch (_) {
+      return 0;
     }
   }
 }

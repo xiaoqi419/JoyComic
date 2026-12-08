@@ -146,20 +146,32 @@ final class ReaderV2Controller extends ChangeNotifier {
       final priority = index == anchor
           ? ReaderV2Priority.visible
           : ReaderV2Priority.preload;
+      final jobSession = ReaderV2Session(
+        traceId: '${currentSession.traceId}#p$index',
+        eventSink: _writeEvent,
+      );
+      void propagateParentCancel(ReaderV2Cancelled error) {
+        jobSession.cancel(error.reason);
+      }
+
+      currentSession.addCancelListener(propagateParentCancel);
       final future = _scheduler.schedule<Uint8List>(
         key: page.cacheKey,
         page: index,
         priority: priority,
-        task: () => _bytesLoader(page, currentSession),
+        onCancel: () => jobSession.cancel('preload out of window'),
+        task: () => _bytesLoader(page, jobSession),
       );
       unawaited(
         future.then<void>(
           (_) {
+            currentSession.removeCancelListener(propagateParentCancel);
             if (identical(_session, currentSession)) {
               _completedKeys.add(page.cacheKey);
             }
           },
           onError: (_) {
+            currentSession.removeCancelListener(propagateParentCancel);
             if (identical(_session, currentSession)) {
               _warmedKeys.remove(page.cacheKey);
             }

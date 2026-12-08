@@ -446,4 +446,37 @@ void main() {
     expect(fallbackCards[0].headers, const <String, String>{'Referer': 'https://site/'});
     expect(fallbackCards[0].headers?['url'], isNull);
   });
+
+  test('DiskImageCache evicts oldest cached files beyond maxBytes', () async {
+    final tempDir = await Directory.systemTemp.createTemp('joycomic-cache-lru-');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    final cache = DiskImageCache.forTesting(tempDir)
+      ..maxBytes = 100
+      ..pruneWriteInterval = 10;
+
+    final now = DateTime.now();
+    await cache.write('k1', Uint8List.fromList(List<int>.filled(50, 1)));
+    final k1Files = tempDir.listSync().whereType<File>().toList();
+    expect(k1Files, hasLength(1));
+    k1Files.single.setLastModifiedSync(now.subtract(const Duration(seconds: 30)));
+    final k1Path = k1Files.single.path;
+
+    await cache.write('k2', Uint8List.fromList(List<int>.filled(50, 2)));
+    final k2File = tempDir
+        .listSync()
+        .whereType<File>()
+        .singleWhere((file) => file.path != k1Path);
+    k2File.setLastModifiedSync(now.subtract(const Duration(seconds: 15)));
+
+    await cache.write('k3', Uint8List.fromList(List<int>.filled(50, 3)));
+    await cache.pruneIfNeeded();
+
+    expect(await cache.read('k1'), isNull);
+    expect(await cache.read('k2'), hasLength(50));
+    expect(await cache.read('k3'), hasLength(50));
+  });
 }

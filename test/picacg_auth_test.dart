@@ -449,6 +449,108 @@ void main() {
       expect(persisted, isNot(contains('legacy@example.com')));
     },
   );
+
+  test('Pica headers omit authorization when empty or targeting auth/sign-in', () {
+    final emptyToken = buildHeaders(method: 'GET', token: '  ', urlPath: 'comics?page=1');
+    expect(emptyToken.headers.containsKey('authorization'), isFalse);
+
+    final signInHeaders = buildHeaders(
+      method: 'POST',
+      token: 'stale-token',
+      urlPath: 'auth/sign-in',
+    );
+    expect(signInHeaders.headers.containsKey('authorization'), isFalse);
+  });
+
+  test('Pica tokenEpoch prevents duplicate re-login when token rotates concurrently', () async {
+    late final _FakePicacgState state;
+    final first401Started = Completer<void>();
+    final releaseSecond401 = Completer<void>();
+    var firstReLoginCompleted = false;
+
+    state = _FakePicacgState(
+      token: 'token-1',
+      onReLogin: () async {
+        state.token = 'token-2';
+        firstReLoginCompleted = true;
+        return true;
+      },
+    );
+
+    var secondAttempts = 0;
+    final adapter = _RecordingAdapter((options) {
+      if (options.uri.path == '/first') {
+        if (!first401Started.isCompleted) first401Started.complete();
+        if (options.headers['authorization'] == 'token-1') {
+          return ResponseBody.fromString('{"message":"unauthorized"}', 401);
+        }
+        return ResponseBody.fromString('{"data":{"from":"first"}}', 200);
+      }
+      if (options.uri.path == '/second') {
+        secondAttempts++;
+        if (secondAttempts == 1) {
+          return ResponseBody.fromString('{"message":"unauthorized"}', 401);
+        }
+        return ResponseBody.fromString('{"data":{"from":"second"}}', 200);
+      }
+      return ResponseBody.fromString('{}', 200);
+    });
+
+    final gatedAdapter = _GatedSecond401Adapter(
+      delegate: adapter,
+      releaseSecond401: releaseSecond401.future,
+    );
+    final network = PicacgNetwork(dioFactory: _dioFactory(gatedAdapter))
+      ..state = state;
+
+    final firstFuture = network.get('${state.apiBaseUrl}/first');
+    final secondFuture = network.get('${state.apiBaseUrl}/second');
+
+    await first401Started.future;
+    final firstRes = await firstFuture;
+    expect(firstRes.error, isFalse);
+    expect(firstReLoginCompleted, isTrue);
+    expect(state.reLoginCalls, 1);
+
+    releaseSecond401.complete();
+    final secondRes = await secondFuture;
+    expect(secondRes.error, isFalse);
+    expect(state.reLoginCalls, 1);
+    expect(
+      adapter.requests
+          .where((req) => req.uri.path == '/second')
+          .map((req) => req.headers['authorization'])
+          .toList(),
+      <Object?>['token-1', 'token-2'],
+    );
+  });
+}
+
+class _GatedSecond401Adapter implements HttpClientAdapter {
+  _GatedSecond401Adapter({
+    required this.delegate,
+    required this.releaseSecond401,
+  });
+
+  final HttpClientAdapter delegate;
+  final Future<void> releaseSecond401;
+  bool _gatedOnce = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.path == '/second' && !_gatedOnce) {
+      _gatedOnce = true;
+      await releaseSecond401;
+    }
+    return delegate.fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) => delegate.close(force: force);
 }
 
 PicacgDioFactory _dioFactory(HttpClientAdapter adapter) => (options) {

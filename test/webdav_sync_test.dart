@@ -56,6 +56,26 @@ void main() {
         'INSERT INTO search_history (keyword, created_at) VALUES (?, ?)',
         <Object?>['完整搜索', 24680],
       );
+      source.execute(
+        'INSERT OR REPLACE INTO favorite_folders (name, created_at) VALUES (?, ?)',
+        <Object?>['空分类夹', 13579],
+      );
+      source.execute(
+        '''
+        INSERT INTO image_favorites
+          (source_key, comic_id, comic_title, ep_id, page_index, image_url, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        <Object?>[
+          'jm',
+          'comic-1',
+          '完整标题',
+          'ep-9',
+          4,
+          'https://img.test/page4.jpg',
+          556677,
+        ],
+      );
 
       final archive = exportBackupArchive(source);
       importBackupArchive(target, archive);
@@ -83,6 +103,25 @@ void main() {
       });
       expect(_row(target, 'search_history'), containsPair('keyword', '完整搜索'));
       expect(_row(target, 'search_history'), containsPair('created_at', 24680));
+      expect(
+        target
+            .select(
+              'SELECT name, created_at FROM favorite_folders WHERE name = ?',
+              <Object?>['空分类夹'],
+            )
+            .single,
+        <String, Object?>{'name': '空分类夹', 'created_at': 13579},
+      );
+      expect(_row(target, 'image_favorites'), <String, Object?>{
+        'id': 1,
+        'source_key': 'jm',
+        'comic_id': 'comic-1',
+        'comic_title': '完整标题',
+        'ep_id': 'ep-9',
+        'page_index': 4,
+        'image_url': 'https://img.test/page4.jpg',
+        'created_at': 556677,
+      });
     });
 
     test('imports legacy backups with current-schema defaults', () {

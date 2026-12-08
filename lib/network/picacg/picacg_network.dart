@@ -278,6 +278,7 @@ class PicacgNetwork {
     HostHealthTracker? endpointHealth,
     DomainDnsResolver? dnsResolver,
   }) : _dioFactory = dioFactory ?? Dio.new,
+       _usesDefaultDio = dioFactory == null,
        _getRequest = getRequest,
        _postRequest = postRequest,
        _endpointHealth =
@@ -313,15 +314,54 @@ class PicacgNetwork {
   }
 
   final PicacgDioFactory _dioFactory;
+  final bool _usesDefaultDio;
   final PicacgGetRequest? _getRequest;
   final PicacgPostRequest? _postRequest;
   final HostHealthTracker _endpointHealth;
   final DomainDnsResolver _dnsResolver;
 
   HostHealthTracker get endpointHealth => _endpointHealth;
+  Dio? _sharedDio;
+  int _tokenEpoch = 0;
+  String _lastObservedToken = '';
   Future<void> _authenticationQueue = Future<void>.value();
   Future<bool>? _reLoginFuture;
   static final Object _authenticationOwnerKey = Object();
+
+  int _currentTokenEpoch() {
+    final current = _token;
+    if (current != _lastObservedToken) {
+      _lastObservedToken = current;
+      _tokenEpoch += 1;
+    }
+    return _tokenEpoch;
+  }
+
+  Dio _acquireDio(BaseOptions requestOptions) {
+    if (!_usesDefaultDio) {
+      final dio = _dioFactory(requestOptions);
+      attachResilientDns(dio, resolver: _dnsResolver);
+      dio.options.validateStatus = (status) =>
+          status == 200 || status == 400 || status == 401;
+      return dio;
+    }
+    final existing = _sharedDio;
+    if (existing != null) return existing;
+    final shared = _dioFactory(
+      BaseOptions(
+        connectTimeout: requestOptions.connectTimeout,
+        receiveTimeout: requestOptions.receiveTimeout,
+        sendTimeout: requestOptions.sendTimeout,
+        receiveDataWhenStatusError: true,
+        responseType: ResponseType.plain,
+        validateStatus: (status) =>
+            status == 200 || status == 400 || status == 401,
+      ),
+    );
+    attachResilientDns(shared, resolver: _dnsResolver);
+    _sharedDio = shared;
+    return shared;
+  }
 
   bool get isInAuthenticationOperation =>
       identical(Zone.current[_authenticationOwnerKey], this);
@@ -483,22 +523,53 @@ class PicacgNetwork {
     required bool retried,
   }) async {
     final requestBaseUrl = apiUrl;
-    final dio = _dioFactory(_buildOptions(method, _token, uri));
-    attachResilientDns(dio, resolver: _dnsResolver);
-    dio.options.validateStatus = (status) =>
-        status == 200 || status == 400 || status == 401;
+    final requestToken = requiresAuth ? _token : '';
+    final requestEpoch = _currentTokenEpoch();
+    final requestBaseOptions = _buildOptions(method, requestToken, uri);
+    final dio = _acquireDio(requestBaseOptions);
     try {
       final response = await dio.request<String>(
         uri.toString(),
         data: data,
-        options: Options(method: method),
+        options: Options(
+          method: method,
+          headers: requestBaseOptions.headers,
+          responseType: requestBaseOptions.responseType,
+          receiveDataWhenStatusError:
+              requestBaseOptions.receiveDataWhenStatusError,
+          validateStatus: (status) =>
+              status == 200 || status == 400 || status == 401,
+        ),
       );
       if (response.statusCode == 401 &&
           requiresAuth &&
           allowRelogin &&
           !retried &&
           !isInAuthenticationOperation) {
-        final reloggedIn = await _reLoginOnce();
+        final currentEpoch = _currentTokenEpoch();
+        if (currentEpoch != requestEpoch) {
+          if (_token.isEmpty) {
+            return (
+              result: _handle(response),
+              isTransportFailure: false,
+              failureClass: null,
+            );
+          }
+          final retriedRes = await request(
+            method,
+            _rebaseApiUri(uri, fromBaseUrl: requestBaseUrl),
+            data: data,
+            requiresAuth: requiresAuth,
+            allowRelogin: false,
+            retried: true,
+          );
+          return (
+            result: retriedRes,
+            isTransportFailure: false,
+            failureClass: null,
+          );
+        }
+        final reloggedIn = await _reLoginOnce(expectedEpoch: requestEpoch);
         if (!reloggedIn) {
           return (
             result: const Res<Map<String, dynamic>>(
@@ -632,23 +703,32 @@ class PicacgNetwork {
     );
   }
 
-  Future<bool> _reLoginOnce() {
+  Future<bool> _reLoginOnce({int? expectedEpoch}) {
     final active = _reLoginFuture;
     if (active != null) return active;
     final future = runAuthenticationOperation(() async {
+      if (expectedEpoch != null && _currentTokenEpoch() != expectedEpoch) {
+        return _token.isNotEmpty;
+      }
       var success = false;
       try {
         success = await (state?.reLogin() ?? Future<bool>.value(false));
       } catch (error) {
         Log.e('Pica re-login error', error: error.toString());
       }
-      if (!success) {
+      if (success) {
+        _lastObservedToken = _token;
+        _tokenEpoch += 1;
+      } else if (expectedEpoch == null ||
+          _currentTokenEpoch() == expectedEpoch) {
         try {
           final currentState = state;
           if (currentState
               case final PicacgAuthenticationInvalidator invalidator) {
             await invalidator.clearAuthentication();
           }
+          _lastObservedToken = _token;
+          _tokenEpoch += 1;
         } catch (_) {}
       }
       return success;

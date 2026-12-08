@@ -1235,4 +1235,74 @@ void main() {
     );
     expect(find.text('player:https://cdn.example/index.m3u8?e=2000&st=sig2'), findsOneWidget);
   });
+
+  testWidgets('VideoPage keeps items on loadMore failure and stops on duplicates', (
+    tester,
+  ) async {
+    var pageCall = 0;
+    Future<Res<({List<JmVideoItem> items, int total})>> loader({
+      int page = 1,
+      String videoType = '',
+      String searchQuery = '',
+      String subCategory = '',
+    }) async {
+      pageCall++;
+      if (page == 1) {
+        return Res((
+          items: <JmVideoItem>[
+            JmVideoItem(
+              id: 'v1',
+              title: 'First Video',
+              photo: '',
+              tags: const <String>[],
+              backlink: '',
+              videoType: 'video',
+            ),
+          ],
+          total: 3,
+        ));
+      }
+      if (pageCall == 2) {
+        return const Res(null, errorMessage: '分页网络错误');
+      }
+      return Res((
+        items: <JmVideoItem>[
+          JmVideoItem(
+            id: 'v1',
+            title: 'First Video',
+            photo: '',
+            tags: const <String>[],
+            backlink: '',
+            videoType: 'video',
+          ),
+        ],
+        total: 3,
+      ));
+    }
+
+    await tester.pumpWidget(MaterialApp(home: VideoPage(loader: loader)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('First Video'), findsOneWidget);
+    expect(find.byKey(const Key('video-load-more')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('video-load-more')));
+    await tester.tap(find.byKey(const Key('video-load-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('First Video'), findsOneWidget);
+    expect(find.text('分页网络错误'), findsOneWidget);
+    expect(find.byKey(const Key('video-load-more')), findsOneWidget);
+
+    ScaffoldMessenger.of(
+      tester.element(find.byType(VideoPage)),
+    ).hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('video-load-more')));
+    await tester.tap(find.byKey(const Key('video-load-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('First Video'), findsOneWidget);
+    expect(find.byKey(const Key('video-load-more')), findsNothing);
+  });
 }

@@ -125,24 +125,51 @@ Map<String, String> imageHeaders() => {
 /// AES 密钥（恰好 32 字节，对应 AES-256） → base64 解码 → AES-ECB 分块解密 →
 /// UTF8 解码 → 裁掉末尾乱码（保留到最后一个 `}` 或 `]`）。
 String convertData(String input, String secret) {
+  final normalized = input.trim();
+  if (normalized.isEmpty) {
+    throw const FormatException('JM AES payload is empty');
+  }
+  final compact = normalized.replaceAll(RegExp(r'\s+'), '');
+  final Uint8List data;
+  try {
+    data = base64Decode(base64.normalize(compact));
+  } on FormatException catch (error) {
+    throw FormatException('JM AES payload is not valid base64: ${error.message}');
+  }
+  if (data.isEmpty || data.length % 16 != 0) {
+    throw FormatException(
+      'JM AES ciphertext length must be a non-empty multiple of 16, got ${data.length}',
+    );
+  }
+
   final keyHex = md5.convert(utf8.encode(secret));
   // md5 摘要为 32 位十六进制字符串，取其 UTF8 字节作为 AES 密钥（32 字节 = AES-256）。
   final keyBytes = utf8.encode(keyHex.toString());
   final cipher = ECBBlockCipher(AESEngine())
     ..init(false, KeyParameter(keyBytes));
 
-  final data = base64Decode(input);
-  final padded = Uint8List(data.length);
+  final decrypted = Uint8List(data.length);
   var offset = 0;
   while (offset < data.length) {
-    offset += cipher.processBlock(data, offset, padded, offset);
+    offset += cipher.processBlock(data, offset, decrypted, offset);
   }
 
-  final res = utf8.decode(padded);
-
-  var i = res.length - 1;
-  for (; i >= 0; i--) {
-    if (res[i] == '}' || res[i] == ']') break;
+  final pad = decrypted.last;
+  if (pad < 1 || pad > 16) {
+    throw FormatException('JM AES invalid PKCS7 padding length: $pad');
   }
-  return res.substring(0, i + 1);
+  for (var idx = decrypted.length - pad; idx < decrypted.length; idx++) {
+    if (decrypted[idx] != pad) {
+      throw const FormatException('JM AES invalid PKCS7 padding bytes');
+    }
+  }
+
+  final unpadded = Uint8List.sublistView(decrypted, 0, decrypted.length - pad);
+  final res = utf8.decode(unpadded).trim();
+  final isObject = res.startsWith('{') && res.endsWith('}');
+  final isArray = res.startsWith('[') && res.endsWith(']');
+  if (!isObject && !isArray) {
+    throw const FormatException('JM AES decrypted payload is not JSON');
+  }
+  return res;
 }

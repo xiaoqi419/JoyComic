@@ -161,4 +161,67 @@ void main() {
     await activeCancelled;
     await queuedCancelled.timeout(const Duration(seconds: 1));
   });
+
+  test('prunePreloadOutside cancels active in-flight preload jobs outside window', () async {
+    final session = ReaderV2Session(traceId: 'prune-active');
+    final scheduler = ReaderV2Scheduler(session: session, maxConcurrent: 3);
+    final outGate = Completer<void>();
+    final inWindowGate = Completer<void>();
+    final visibleGate = Completer<void>();
+    var outOnCancelCalled = false;
+    var inWindowOnCancelCalled = false;
+    var visibleOnCancelCalled = false;
+
+    final outPreload = scheduler.schedule<int>(
+      key: 'preload-out',
+      page: 1,
+      priority: ReaderV2Priority.preload,
+      onCancel: () {
+        outOnCancelCalled = true;
+        if (!outGate.isCompleted) outGate.complete();
+      },
+      task: () async {
+        await outGate.future;
+        return 1;
+      },
+    );
+    final inWindowPreload = scheduler.schedule<int>(
+      key: 'preload-in',
+      page: 11,
+      priority: ReaderV2Priority.preload,
+      onCancel: () => inWindowOnCancelCalled = true,
+      task: () async {
+        await inWindowGate.future;
+        return 11;
+      },
+    );
+    final outVisible = scheduler.schedule<int>(
+      key: 'visible-out',
+      page: 0,
+      priority: ReaderV2Priority.visible,
+      onCancel: () => visibleOnCancelCalled = true,
+      task: () async {
+        await visibleGate.future;
+        return 0;
+      },
+    );
+
+    final cancelledOutFuture = expectLater(
+      outPreload,
+      throwsA(isA<ReaderV2Cancelled>()),
+    );
+
+    await Future<void>.delayed(Duration.zero);
+    scheduler.prunePreloadOutside(minPage: 10, maxPage: 14);
+
+    await cancelledOutFuture;
+    expect(outOnCancelCalled, isTrue);
+    expect(inWindowOnCancelCalled, isFalse);
+    expect(visibleOnCancelCalled, isFalse);
+
+    inWindowGate.complete();
+    visibleGate.complete();
+    expect(await inWindowPreload, 11);
+    expect(await outVisible, 0);
+  });
 }
