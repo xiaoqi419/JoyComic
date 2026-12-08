@@ -522,6 +522,7 @@ class _ContentState extends State<_Content> {
                   RecommendationCarousel(
                     items: visibleRecommends,
                     coverHeaders: vm.coverHeaders,
+                    coverHeadersBuilder: vm.coverHeadersFor,
                     gridLayout: true,
                     onRefresh: recommends.length > 1
                         ? () => setState(() {

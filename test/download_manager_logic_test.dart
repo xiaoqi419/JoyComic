@@ -290,6 +290,47 @@ void main() {
       expect(hits['/flaky.jpg'], 2);
     });
 
+    test('falls back to mirror URLs when primary image URL fails', () async {
+      final source = ComicSource.named(
+        name: 'MirrorTest',
+        key: 'mirror',
+        filePath: 'test',
+        loadComicPages: (_, __) async => Res<List<String>>(<String>[
+          baseUri.resolve('flaky.jpg').toString(),
+        ]),
+        getImageLoadingConfig: (imageKey, _, __) => <String, dynamic>{
+          'url': imageKey,
+          'fallbackUrls': <String>[baseUri.resolve('page-2.jpg').toString()],
+          'headers': const <String, String>{'X-Download-Test': 'download-test'},
+        },
+      );
+      final manager = _manager(helper, temp, source);
+      addTearDown(manager.dispose);
+      await manager.initialize();
+
+      final task = await manager.enqueue(
+        sourceKey: 'mirror',
+        comicId: 'comic',
+        chapterId: 'mirror-ch',
+        title: 'Comic',
+        coverUrl: '',
+        chapterTitle: 'Mirror',
+      );
+      await manager.whenIdle();
+
+      expect(task.status, DownloadStatus.completed);
+      expect(task.completedCount, 1);
+      expect(hits['/flaky.jpg'], 1);
+      expect(hits['/page-2.jpg'], 1);
+      final savedFile = File(
+        p.join(
+          task.directory!,
+          DownloadTask.pageFileName(0, baseUri.resolve('flaky.jpg').toString()),
+        ),
+      );
+      expect(await savedFile.readAsBytes(), <int>[4, 5, 6]);
+    });
+
     test('pause rejects invalid states and a paused task can resume', () async {
       final source = _source(
         pages: <String>[baseUri.resolve('slow.jpg').toString()],

@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<Res<({List<JmVideoItem> items, int total})>> _emptyVideoLoader({
   int page = 1,
   String videoType = '',
+  String subCategory = '',
   String searchQuery = '',
 }) async => const Res((items: <JmVideoItem>[], total: 0));
 

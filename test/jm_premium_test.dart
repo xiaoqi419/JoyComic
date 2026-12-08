@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:joycomic/network/jm/jm_models.dart';
 import 'package:joycomic/network/jm/jm_network.dart';
 import 'package:joycomic/network/res.dart';
 import 'package:joycomic/theme/app_theme.dart';
@@ -95,8 +94,8 @@ void main() {
             required String order,
           }) async {
             calls.add('${tab.name}:$page:$order');
-            return Res<List<JmComicBrief>>([
-              const JmComicBrief(
+            return const Res<List<JmComicBrief>>(<JmComicBrief>[
+              JmComicBrief(
                 id: '1',
                 author: 'A',
                 name: '去码作品',
@@ -108,6 +107,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(calls, contains('promote:1:mr'));
     expect(find.text('去码作品'), findsOneWidget);
@@ -143,6 +143,7 @@ void main() {
 
     await tester.tap(find.text('去码'));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(calls.any((c) => c.startsWith('demosaic:禁漫去碼:')), isTrue);
     expect(find.text('去码条目'), findsOneWidget);

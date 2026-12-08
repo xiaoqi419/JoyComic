@@ -7,6 +7,7 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../comic_source/comic_source.dart';
 import '../../foundation/download_manager.dart';
 import '../../foundation/download_task.dart';
 import '../../foundation/pdf_exporter.dart';
@@ -112,6 +113,11 @@ class _ComicDownloadGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final first = tasks.first;
+    final headers = first.coverUrl.startsWith('http')
+        ? ComicSource.find(
+            first.sourceKey,
+          )?.getThumbnailLoadingConfig?.call(first.coverUrl)
+        : null;
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       decoration: BoxDecoration(
@@ -126,6 +132,7 @@ class _ComicDownloadGroup extends StatelessWidget {
           width: 42,
           radius: AppRadius.sm,
           elevation: false,
+          headers: headers,
         ),
         title: Text(
           first.title.isEmpty ? first.comicId : first.title,

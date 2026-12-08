@@ -10,6 +10,7 @@ import 'package:joycomic/theme/app_theme_context.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
 import '../../common/widgets/comic_card.dart';
+import '../../common/widgets/comic_cover.dart';
 
 class RecommendationCarousel extends StatelessWidget {
   const RecommendationCarousel({
@@ -18,6 +19,7 @@ class RecommendationCarousel extends StatelessWidget {
     this.onRefresh,
     this.onSelect,
     this.coverHeaders,
+    this.coverHeadersBuilder,
     this.gridLayout = false,
   });
 
@@ -25,7 +27,17 @@ class RecommendationCarousel extends StatelessWidget {
   final VoidCallback? onRefresh;
   final void Function(RecommendItem item)? onSelect;
   final Map<String, dynamic>? coverHeaders;
+  final Map<String, dynamic>? Function(String coverUrl)? coverHeadersBuilder;
   final bool gridLayout;
+
+  Map<String, dynamic>? _headersForItem(String? coverUrl) {
+    if (coverHeadersBuilder != null) {
+      final clean = coverUrl?.trim() ?? '';
+      if (clean.isEmpty) return null;
+      return coverHeadersBuilder!(clean);
+    }
+    return extractCoverHttpHeaders(coverHeaders);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +127,7 @@ class RecommendationCarousel extends StatelessWidget {
                               subtitle: item.author,
                               rating: item.rating,
                               width: cardWidth,
-                              headers: coverHeaders,
+                              headers: _headersForItem(item.cover),
                               titleMaxLines: 2,
                               onTap: onSelect == null
                                   ? null
@@ -146,7 +158,7 @@ class RecommendationCarousel extends StatelessWidget {
                         subtitle: item.author,
                         rating: item.rating,
                         width: 132,
-                        headers: coverHeaders,
+                        headers: _headersForItem(item.cover),
                         titleMaxLines: 2,
                         onTap: onSelect == null ? null : () => onSelect!(item),
                       );

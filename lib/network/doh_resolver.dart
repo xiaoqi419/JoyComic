@@ -419,7 +419,13 @@ class DomainDnsResolver {
     if (key.isEmpty || InternetAddress.tryParse(key) != null) return;
     final cached = _dohCache[key];
     if (cached != null && cached.expiresAt.isAfter(_clock())) return;
-    unawaited(resolve(key).then((_) {}, onError: (_) {}));
+    unawaited(() async {
+      try {
+        await resolve(key);
+      } catch (_) {
+        // Warm-up failure is non-fatal.
+      }
+    }());
   }
 
   /// Runs [operation], and if a connection/timeout/TLS failure happens (often

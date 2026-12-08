@@ -176,6 +176,13 @@ class _RankingPageState extends State<RankingPage>
   ComicSource _sourceByKey(String key) =>
       _sources.firstWhere((source) => source.key == key);
 
+  Map<String, dynamic>? _coverHeaders(ComicGridItem item) {
+    final url = item.coverUrl?.trim() ?? '';
+    final key = item.sourceKey?.trim() ?? '';
+    if (url.isEmpty || key.isEmpty) return null;
+    return ComicSource.find(key)?.getThumbnailLoadingConfig?.call(url);
+  }
+
   @override
   void dispose() {
     _tab.dispose();
@@ -244,6 +251,8 @@ class _RankingPageState extends State<RankingPage>
               ? const Center(child: Text('暂无排行内容'))
               : ComicGrid(
                   items: data.items,
+                  onRefresh: () => _loadTab(index, force: true),
+                  coverHeadersBuilder: _coverHeaders,
                   padding: EdgeInsets.fromLTRB(
                     AppSpacing.md,
                     AppSpacing.sm,

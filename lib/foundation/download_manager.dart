@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../comic_source/comic_source.dart';
 import '../database/download_helper.dart';
+import '../network/doh_resolver.dart';
 import '../views/reader/utils/image_transformer_registry.dart';
 import 'download_task.dart';
 import 'log.dart';
@@ -31,8 +32,17 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
     : _helper = DownloadHelper(),
       _configuredDirectory = null,
       _sourceResolver = ComicSource.find,
-      _dio = Dio(),
-      maxConcurrent = 3;
+      _usesDefaultDio = true,
+      _dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 30),
+          sendTimeout: const Duration(seconds: 15),
+        ),
+      ),
+      maxConcurrent = 3 {
+    attachResilientDns(_dio);
+  }
 
   DownloadManager.forTesting({
     required DownloadHelper helper,
@@ -43,13 +53,19 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
   }) : _helper = helper,
        _configuredDirectory = downloadDirectory,
        _sourceResolver = sourceResolver,
-       _dio = dio ?? Dio();
+       _usesDefaultDio = dio == null,
+       _dio = dio ?? Dio() {
+    if (_usesDefaultDio) {
+      attachResilientDns(_dio);
+    }
+  }
 
   static final DownloadManager instance = DownloadManager._();
 
   final DownloadHelper _helper;
   final Directory? _configuredDirectory;
   final DownloadSourceResolver _sourceResolver;
+  final bool _usesDefaultDio;
   final Dio _dio;
 
   int maxConcurrent;
@@ -407,6 +423,13 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
         final requestUrl = config?['url'] is String
             ? config!['url'] as String
             : url;
+        final fallbackUrls = config?['fallbackUrls'] is List
+            ? (config!['fallbackUrls'] as List)
+                  .map((e) => e?.toString().trim() ?? '')
+                  .where((e) => e.isNotEmpty && e != requestUrl)
+                  .toList(growable: false)
+            : const <String>[];
+        final candidateUrls = <String>[requestUrl, ...fallbackUrls];
         final method = config?['method'] is String
             ? config!['method'] as String
             : 'GET';
@@ -419,49 +442,82 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
         final bytesTransformer = ImageTransformerRegistry.resolve(
           config?['transform'],
         );
-        if (bytesTransformer != null) {
-          final response = await _dio.request<List<int>>(
-            requestUrl,
-            options: Options(
-              method: method,
-              headers: headers,
-              responseType: ResponseType.bytes,
-            ),
-            cancelToken: cancelToken,
-          );
-          if (task.status != DownloadStatus.downloading) return;
-          final data = response.data;
-          if (data == null || data.isEmpty) {
-            throw StateError('图片 ${index + 1} 返回空数据');
+        Object? lastCandidateError;
+        var candidateSucceeded = false;
+        for (final candidateUrl in candidateUrls) {
+          if (cancelToken.isCancelled ||
+              task.status != DownloadStatus.downloading) {
+            return;
           }
-          final rawBytes = data is Uint8List ? data : Uint8List.fromList(data);
-          final transformed = await bytesTransformer(rawBytes);
-          await temporary.writeAsBytes(transformed, flush: true);
-        } else {
-          final response = await _dio.request<ResponseBody>(
-            requestUrl,
-            options: Options(
-              method: method,
-              headers: headers,
-              responseType: ResponseType.stream,
-            ),
-            cancelToken: cancelToken,
-          );
-          if (task.status != DownloadStatus.downloading) return;
-          final body = response.data;
-          if (body == null) {
-            throw StateError('图片 ${index + 1} 返回空数据');
-          }
-          final sink = temporary.openWrite();
           try {
-            await sink.addStream(body.stream);
-            await sink.flush();
-          } finally {
-            await sink.close();
+            if (bytesTransformer != null) {
+              final response = await DomainDnsResolver.instance.runWithDohRetry(
+                Uri.parse(candidateUrl),
+                () => _dio.request<List<int>>(
+                  candidateUrl,
+                  options: Options(
+                    method: method,
+                    headers: headers,
+                    responseType: ResponseType.bytes,
+                  ),
+                  cancelToken: cancelToken,
+                ),
+                enabled: _usesDefaultDio,
+              );
+              if (task.status != DownloadStatus.downloading) return;
+              final data = response.data;
+              if (data == null || data.isEmpty) {
+                throw StateError('图片 ${index + 1} 返回空数据');
+              }
+              final rawBytes = data is Uint8List
+                  ? data
+                  : Uint8List.fromList(data);
+              final transformed = await bytesTransformer(rawBytes);
+              await temporary.writeAsBytes(transformed, flush: true);
+            } else {
+              final response = await DomainDnsResolver.instance.runWithDohRetry(
+                Uri.parse(candidateUrl),
+                () => _dio.request<ResponseBody>(
+                  candidateUrl,
+                  options: Options(
+                    method: method,
+                    headers: headers,
+                    responseType: ResponseType.stream,
+                  ),
+                  cancelToken: cancelToken,
+                ),
+                enabled: _usesDefaultDio,
+              );
+              if (task.status != DownloadStatus.downloading) return;
+              final body = response.data;
+              if (body == null) {
+                throw StateError('图片 ${index + 1} 返回空数据');
+              }
+              final sink = temporary.openWrite();
+              try {
+                await sink.addStream(body.stream);
+                await sink.flush();
+              } finally {
+                await sink.close();
+              }
+              if (await temporary.length() == 0) {
+                throw StateError('图片 ${index + 1} 返回空数据');
+              }
+            }
+            candidateSucceeded = true;
+            break;
+          } on DioException catch (error) {
+            if (CancelToken.isCancel(error) ||
+                task.status != DownloadStatus.downloading) {
+              rethrow;
+            }
+            lastCandidateError = error;
+          } catch (error) {
+            lastCandidateError = error;
           }
-          if (await temporary.length() == 0) {
-            throw StateError('图片 ${index + 1} 返回空数据');
-          }
+        }
+        if (!candidateSucceeded) {
+          throw lastCandidateError ?? StateError('图片 ${index + 1} 下载失败');
         }
         if (task.status != DownloadStatus.downloading) return;
         if (await target.exists()) {

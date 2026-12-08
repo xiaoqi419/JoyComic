@@ -18,6 +18,7 @@ import '../../theme/app_safe_area.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/empty_state.dart';
 import '../common/widgets/loading_grid.dart';
+import '../detail/detail_navigation.dart';
 
 /// Injectable loader for tests.
 typedef JmPremiumLoader =
@@ -274,7 +275,8 @@ class _JmPremiumPageState extends State<JmPremiumPage>
       onRefresh: _reload,
       onLoadMore: _loadMore,
       coverHeadersBuilder: _coverHeaders,
-      onItemTap: (item) => context.push('/detail/jm/${item.id}'),
+      onItemTap: (item) =>
+          context.push(detailComicRoute(sourceKey: 'jm', comicId: item.id)),
     );
   }
 }

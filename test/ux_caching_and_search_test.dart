@@ -12,7 +12,9 @@ import 'package:joycomic/network/res.dart';
 import 'package:joycomic/theme/app_theme.dart';
 import 'package:joycomic/views/category/category_page.dart';
 import 'package:joycomic/views/common/source_content_models.dart';
+import 'package:joycomic/views/common/widgets/comic_card.dart';
 import 'package:joycomic/views/common/widgets/comic_grid.dart';
+import 'package:joycomic/views/detail/widgets/recommendation_carousel.dart';
 import 'package:joycomic/views/search/search_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -371,5 +373,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('搜索历史'), findsOneWidget);
     expect(find.text('JM Page1'), findsNothing);
+  });
+
+  testWidgets('RecommendationCarousel resolves per-item cover configs instead of reusing parent cover', (
+    tester,
+  ) async {
+    const recItems = <RecommendItem>[
+      RecommendItem(
+        id: 'r1',
+        title: 'Rec One',
+        cover: 'https://cdn.example.com/rec1.jpg',
+        author: 'A1',
+      ),
+      RecommendItem(
+        id: 'r2',
+        title: 'Rec Two',
+        cover: 'https://cdn.example.com/rec2.jpg',
+        author: 'A2',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: RecommendationCarousel(
+            items: recItems,
+            gridLayout: true,
+            coverHeaders: const <String, dynamic>{
+              'url': 'https://cdn.example.com/parent.jpg',
+              'cacheKey': 'parent_key',
+              'headers': <String, String>{'Referer': 'https://site/'},
+            },
+            coverHeadersBuilder: (coverUrl) => <String, dynamic>{
+              'url': coverUrl,
+              'cacheKey': 'rec|$coverUrl',
+              'headers': const <String, String>{'Referer': 'https://site/'},
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final cards = tester.widgetList<ComicCard>(find.byType(ComicCard)).toList();
+    expect(cards, hasLength(2));
+    expect(cards[0].headers?['url'], 'https://cdn.example.com/rec1.jpg');
+    expect(cards[0].headers?['cacheKey'], 'rec|https://cdn.example.com/rec1.jpg');
+    expect(cards[1].headers?['url'], 'https://cdn.example.com/rec2.jpg');
+    expect(cards[1].headers?['cacheKey'], 'rec|https://cdn.example.com/rec2.jpg');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: RecommendationCarousel(
+            items: recItems,
+            coverHeaders: <String, dynamic>{
+              'url': 'https://cdn.example.com/parent.jpg',
+              'cacheKey': 'parent_key',
+              'headers': <String, String>{'Referer': 'https://site/'},
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final fallbackCards = tester.widgetList<ComicCard>(find.byType(ComicCard)).toList();
+    expect(fallbackCards[0].headers, const <String, String>{'Referer': 'https://site/'});
+    expect(fallbackCards[0].headers?['url'], isNull);
   });
 }

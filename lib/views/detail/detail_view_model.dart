@@ -136,9 +136,15 @@ class DetailViewModel extends ChangeNotifier {
   Map<String, dynamic>? get coverHeaders {
     final cover = _data?.info.cover;
     if (cover == null) return null;
-    final source = ComicSource.find(sourceKey);
-    if (source?.getThumbnailLoadingConfig == null) return null;
-    return source!.getThumbnailLoadingConfig!(cover);
+    return coverHeadersFor(cover);
+  }
+
+  /// Resolves thumbnail loading configuration for a specific comic or
+  /// recommendation cover URL without inheriting the parent comic's URL key.
+  Map<String, dynamic>? coverHeadersFor(String coverUrl) {
+    final clean = coverUrl.trim();
+    if (clean.isEmpty) return null;
+    return ComicSource.find(sourceKey)?.getThumbnailLoadingConfig?.call(clean);
   }
 
   Future<void> load() async {
