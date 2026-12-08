@@ -498,30 +498,74 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           lineIndex: requestedLine,
           episodeIndex: requestedEp,
           episodeName: preferSavedHistory ? savedHistory.episodeName : null,
+          lineName: preferSavedHistory ? savedHistory.lineName : null,
+          episodeUrl: preferSavedHistory ? savedHistory.episodeUrl : null,
+          episodeNameExplicit: preferSavedHistory
+              ? savedHistory.episodeNameExplicit
+              : null,
         );
         resolvedLine = resolved.lineIndex;
         resolvedEp = resolved.episodeIndex;
         final savedEpName = savedHistory?.episodeName.trim().toLowerCase() ?? '';
+        final savedUrl = savedHistory?.episodeUrl.trim() ?? '';
+        final savedLineName = savedHistory?.lineName.trim().toLowerCase() ?? '';
         final resolvedEpisode = resolved.episode;
         final resolvedEpName =
             resolvedEpisode?.name.trim().toLowerCase() ?? '';
-        matchesSavedHistory =
-            preferSavedHistory &&
-            (savedEpName.isNotEmpty
-                ? (resolvedEpisode != null && !resolvedEpisode.hasExplicitName
-                      // Legacy rows stored display-generated names ("第N集") for bare URLs:
-                      // require the exact original line + index so another line's explicit name cannot hijack.
-                      ? resolved.lineIndex == savedHistory.lineIndex &&
-                            resolved.episodeIndex == savedHistory.episodeIndex &&
-                            resolvedEpName == savedEpName
-                      : resolvedEpName == savedEpName)
-                : resolved.lineIndex == savedHistory.lineIndex &&
-                      resolved.episodeIndex == savedHistory.episodeIndex);
-        if (matchesSavedHistory && savedHistory.positionMs > 0) {
-          resumePos = Duration(milliseconds: savedHistory.positionMs);
-        }
-        if (matchesSavedHistory && savedHistory.durationMs > 0) {
-          resolvedDuration = Duration(milliseconds: savedHistory.durationMs);
+        final resolvedUrl = resolvedEpisode?.url.trim() ?? '';
+        final resolvedLineName =
+            (resolvedLine >= 0 && resolvedLine < result.data.lines.length)
+            ? result.data.lines[resolvedLine].name.trim().toLowerCase()
+            : '';
+
+        if (preferSavedHistory) {
+          if (savedUrl.isNotEmpty && resolvedUrl == savedUrl) {
+            matchesSavedHistory = true;
+          } else if (savedHistory.episodeNameExplicit == true) {
+            matchesSavedHistory =
+                resolvedEpisode != null &&
+                resolvedEpisode.hasExplicitName &&
+                resolvedEpName == savedEpName;
+          } else if (savedHistory.episodeNameExplicit == false) {
+            final lineMatches = savedLineName.isNotEmpty
+                ? resolvedLineName == savedLineName
+                : resolved.lineIndex == savedHistory.lineIndex;
+            matchesSavedHistory =
+                lineMatches &&
+                resolved.episodeIndex == savedHistory.episodeIndex;
+          } else if (savedEpName.isNotEmpty) {
+            final hasCrossLineExplicit = result.data.lines.any(
+              (line) => line.episodes.any(
+                (ep) =>
+                    ep.hasExplicitName &&
+                    ep.name.trim().toLowerCase() == savedEpName,
+              ),
+            );
+            final ambiguousLegacy =
+                resolvedEpisode != null &&
+                !resolvedEpisode.hasExplicitName &&
+                hasCrossLineExplicit;
+            if (ambiguousLegacy) {
+              matchesSavedHistory = false;
+            } else {
+              matchesSavedHistory =
+                  resolvedEpisode != null &&
+                  resolvedEpName == savedEpName &&
+                  (resolvedEpisode.hasExplicitName ||
+                      (resolved.lineIndex == savedHistory.lineIndex &&
+                          resolved.episodeIndex == savedHistory.episodeIndex));
+            }
+          } else {
+            matchesSavedHistory =
+                resolved.lineIndex == savedHistory.lineIndex &&
+                resolved.episodeIndex == savedHistory.episodeIndex;
+          }
+          if (matchesSavedHistory && savedHistory.positionMs > 0) {
+            resumePos = Duration(milliseconds: savedHistory.positionMs);
+          }
+          if (matchesSavedHistory && savedHistory.durationMs > 0) {
+            resolvedDuration = Duration(milliseconds: savedHistory.durationMs);
+          }
         }
         final rawSrc = resolved.episode?.url ?? '';
         final jmPageUrl = _sourceType == VideoSourceType.jm
@@ -794,6 +838,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       return;
     }
     final episode = _currentEpisode;
+    final lineName =
+        (_selectedLineIndex >= 0 && _selectedLineIndex < _lines.length)
+        ? _lines[_selectedLineIndex].name
+        : '';
     helper.upsert(
       VideoHistoryRecord(
         sourceKey: _sourceType.key,
@@ -804,6 +852,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         episodeIndex: _selectedEpisodeIndex,
         episodeName:
             (episode != null && episode.hasExplicitName) ? episode.name : '',
+        lineName: lineName,
+        episodeUrl: episode?.url ?? '',
+        episodeNameExplicit: episode?.hasExplicitName,
         positionMs: position.inMilliseconds,
         durationMs: duration.inMilliseconds,
         updatedAt: DateTime.now().millisecondsSinceEpoch,

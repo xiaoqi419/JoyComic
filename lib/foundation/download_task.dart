@@ -191,37 +191,121 @@ class DownloadTask {
 /// Backwards-compatible name used by the original download page.
 typedef DownloadItem = DownloadTask;
 
-/// Returns whether leading file bytes look like an HTML/XML error page rather
-/// than an encoded image payload (handling UTF-8 and UTF-16 BOM prefixes).
+bool _hasSupportedImageMagic(List<int> headerBytes) {
+  // JPEG
+  if (headerBytes.length >= 2 &&
+      headerBytes[0] == 0xFF &&
+      headerBytes[1] == 0xD8) {
+    return true;
+  }
+  // PNG
+  if (headerBytes.length >= 8 &&
+      headerBytes[0] == 0x89 &&
+      headerBytes[1] == 0x50 &&
+      headerBytes[2] == 0x4E &&
+      headerBytes[3] == 0x47 &&
+      headerBytes[4] == 0x0D &&
+      headerBytes[5] == 0x0A &&
+      headerBytes[6] == 0x1A &&
+      headerBytes[7] == 0x0A) {
+    return true;
+  }
+  // GIF87a / GIF89a
+  if (headerBytes.length >= 6 &&
+      headerBytes[0] == 0x47 &&
+      headerBytes[1] == 0x49 &&
+      headerBytes[2] == 0x46 &&
+      headerBytes[3] == 0x38 &&
+      (headerBytes[4] == 0x37 || headerBytes[4] == 0x39) &&
+      headerBytes[5] == 0x61) {
+    return true;
+  }
+  // WebP (RIFF....WEBP)
+  if (headerBytes.length >= 12 &&
+      headerBytes[0] == 0x52 &&
+      headerBytes[1] == 0x49 &&
+      headerBytes[2] == 0x46 &&
+      headerBytes[3] == 0x46 &&
+      headerBytes[8] == 0x57 &&
+      headerBytes[9] == 0x45 &&
+      headerBytes[10] == 0x42 &&
+      headerBytes[11] == 0x50) {
+    return true;
+  }
+  // BMP (`BM`)
+  if (headerBytes.length >= 2 &&
+      headerBytes[0] == 0x42 &&
+      headerBytes[1] == 0x4D) {
+    return true;
+  }
+  // AVIF / HEIF (`....ftyp` + avif/avis/mif1/heic/heix)
+  if (headerBytes.length >= 12 &&
+      headerBytes[4] == 0x66 &&
+      headerBytes[5] == 0x74 &&
+      headerBytes[6] == 0x79 &&
+      headerBytes[7] == 0x70 &&
+      ((headerBytes[8] == 0x61 &&
+              headerBytes[9] == 0x76 &&
+              headerBytes[10] == 0x69) ||
+          (headerBytes[8] == 0x6D &&
+              headerBytes[9] == 0x69 &&
+              headerBytes[10] == 0x66 &&
+              headerBytes[11] == 0x31) ||
+          (headerBytes[8] == 0x68 &&
+              headerBytes[9] == 0x65 &&
+              headerBytes[10] == 0x69))) {
+    return true;
+  }
+  return false;
+}
+
+bool _looksLikePrintableText(String text) {
+  if (text.trim().isEmpty) return true;
+  for (final rune in text.runes) {
+    if (rune == 0x09 || rune == 0x0A || rune == 0x0D) continue;
+    if (rune < 0x20 || rune == 0x7F) return false;
+  }
+  return true;
+}
+
+/// Returns whether leading file bytes look like an HTML/XML/JSON or plain-text
+/// error response rather than an encoded image payload (handling UTF-8 and
+/// UTF-16 BOM prefixes).
 bool looksLikeOfflineMarkupError(List<int> headerBytes) {
   if (headerBytes.isEmpty) return true;
+  if (_hasSupportedImageMagic(headerBytes)) return false;
+
   final String text;
-  if (headerBytes.length >= 3 &&
-      headerBytes[0] == 0xEF &&
-      headerBytes[1] == 0xBB &&
-      headerBytes[2] == 0xBF) {
-    text = String.fromCharCodes(headerBytes.sublist(3));
-  } else if (headerBytes.length >= 4 &&
-      headerBytes[0] == 0xFF &&
-      headerBytes[1] == 0xFE) {
-    final units = <int>[];
-    for (var i = 2; i + 1 < headerBytes.length; i += 2) {
-      units.add(headerBytes[i] | (headerBytes[i + 1] << 8));
+  try {
+    if (headerBytes.length >= 3 &&
+        headerBytes[0] == 0xEF &&
+        headerBytes[1] == 0xBB &&
+        headerBytes[2] == 0xBF) {
+      text = utf8.decode(headerBytes.sublist(3), allowMalformed: false);
+    } else if (headerBytes.length >= 4 &&
+        headerBytes[0] == 0xFF &&
+        headerBytes[1] == 0xFE) {
+      final units = <int>[];
+      for (var i = 2; i + 1 < headerBytes.length; i += 2) {
+        units.add(headerBytes[i] | (headerBytes[i + 1] << 8));
+      }
+      text = String.fromCharCodes(units);
+    } else if (headerBytes.length >= 4 &&
+        headerBytes[0] == 0xFE &&
+        headerBytes[1] == 0xFF) {
+      final units = <int>[];
+      for (var i = 2; i + 1 < headerBytes.length; i += 2) {
+        units.add((headerBytes[i] << 8) | headerBytes[i + 1]);
+      }
+      text = String.fromCharCodes(units);
+    } else {
+      text = utf8.decode(headerBytes, allowMalformed: false);
     }
-    text = String.fromCharCodes(units);
-  } else if (headerBytes.length >= 4 &&
-      headerBytes[0] == 0xFE &&
-      headerBytes[1] == 0xFF) {
-    final units = <int>[];
-    for (var i = 2; i + 1 < headerBytes.length; i += 2) {
-      units.add((headerBytes[i] << 8) | headerBytes[i + 1]);
-    }
-    text = String.fromCharCodes(units);
-  } else {
-    text = String.fromCharCodes(headerBytes);
+  } on FormatException {
+    return false;
   }
   final prefix = text.trimLeft().toLowerCase();
-  return prefix.startsWith('<!doctype') ||
+  if (prefix.startsWith('<!doctype') ||
       prefix.startsWith('<html') ||
       prefix.startsWith('<?xml') ||
       prefix.startsWith('<head') ||
@@ -229,7 +313,10 @@ bool looksLikeOfflineMarkupError(List<int> headerBytes) {
       prefix.startsWith('<script') ||
       prefix.startsWith('<svg') ||
       prefix.startsWith('{') ||
-      prefix.startsWith('[');
+      prefix.startsWith('[')) {
+    return true;
+  }
+  return _looksLikePrintableText(text);
 }
 
 bool _containsSubsequence(List<int> haystack, List<int> needle) {
@@ -243,6 +330,15 @@ bool _containsSubsequence(List<int> haystack, List<int> needle) {
       }
     }
     if (matched) return true;
+  }
+  return false;
+}
+
+bool _endsWithGifTrailer(List<int> tailBytes) {
+  for (var i = tailBytes.length - 1; i >= 0; i--) {
+    final b = tailBytes[i];
+    if (b == 0) continue;
+    return b == 0x3B;
   }
   return false;
 }
@@ -271,6 +367,17 @@ bool _looksLikeTruncatedImageContainer(
       headerBytes[7] == 0x0A) {
     if (fileLength < 24) return true;
     return !_containsSubsequence(tailBytes, const <int>[0x49, 0x45, 0x4E, 0x44]);
+  }
+  // GIF87a / GIF89a must be at least header+screen+image+trailer and end with `;` (0x3B).
+  if (headerBytes.length >= 6 &&
+      headerBytes[0] == 0x47 &&
+      headerBytes[1] == 0x49 &&
+      headerBytes[2] == 0x46 &&
+      headerBytes[3] == 0x38 &&
+      (headerBytes[4] == 0x37 || headerBytes[4] == 0x39) &&
+      headerBytes[5] == 0x61) {
+    if (fileLength < 14) return true;
+    return !_endsWithGifTrailer(tailBytes);
   }
   // WebP (`RIFF....WEBP`) must contain at least its declared RIFF payload size.
   if (headerBytes.length >= 12 &&

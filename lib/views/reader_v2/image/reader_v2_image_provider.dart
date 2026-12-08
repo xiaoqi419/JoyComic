@@ -51,6 +51,7 @@ final class ReaderV2PageLoader {
       LinkedHashMap<String, ({String url, bool isJm, bool hasFallbacks})>();
   final LinkedHashMap<String, Map<String, DateTime>> _decodeFailedCandidates =
       LinkedHashMap<String, Map<String, DateTime>>();
+  final Map<String, int> _inFlightDecodes = <String, int>{};
   int _cacheBytes = 0;
 
   @visibleForTesting
@@ -58,6 +59,40 @@ final class ReaderV2PageLoader {
 
   @visibleForTesting
   int get pendingDecodeCount => _pendingDecode.length;
+
+  void beginDecode(String cacheKey) {
+    _inFlightDecodes[cacheKey] = (_inFlightDecodes[cacheKey] ?? 0) + 1;
+  }
+
+  void endDecode(String cacheKey) {
+    final current = _inFlightDecodes[cacheKey] ?? 0;
+    if (current <= 1) {
+      _inFlightDecodes.remove(cacheKey);
+      if (!_bytesCache.containsKey(cacheKey)) {
+        _pendingDecode.remove(cacheKey);
+      }
+    } else {
+      _inFlightDecodes[cacheKey] = current - 1;
+    }
+  }
+
+  static void beginDecodeForKey(String cacheKey) {
+    _activeLoaders.removeWhere((ref) {
+      final loader = ref.target;
+      if (loader == null) return true;
+      loader.beginDecode(cacheKey);
+      return false;
+    });
+  }
+
+  static void endDecodeForKey(String cacheKey) {
+    _activeLoaders.removeWhere((ref) {
+      final loader = ref.target;
+      if (loader == null) return true;
+      loader.endDecode(cacheKey);
+      return false;
+    });
+  }
 
   void evictMemory(String cacheKey, {bool clearFailedCandidates = false}) {
     final removed = _bytesCache.remove(cacheKey);
@@ -337,7 +372,9 @@ final class ReaderV2PageLoader {
       final oldestKey = _bytesCache.keys.first;
       final removed = _bytesCache.remove(oldestKey);
       if (removed != null) _cacheBytes -= removed.length;
-      _pendingDecode.remove(oldestKey);
+      if ((_inFlightDecodes[oldestKey] ?? 0) <= 0) {
+        _pendingDecode.remove(oldestKey);
+      }
     }
   }
 
@@ -477,16 +514,17 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
   Future<ui.Codec> _loadCodec(ImageDecoderCallback decode) async {
     final maxAttempts = (page.fallbackUrls.length + 1).clamp(1, 4);
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
-      final bytes = await scheduler.schedule<Uint8List>(
-        key: page.cacheKey,
-        page: page.index,
-        priority: priority,
-        task: () => bytesLoader(page, session),
-      );
-      session.throwIfCancelled();
-      session.record('decode', page: page.index, detail: '${bytes.length}');
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      ReaderV2PageLoader.beginDecodeForKey(page.cacheKey);
       try {
+        final bytes = await scheduler.schedule<Uint8List>(
+          key: page.cacheKey,
+          page: page.index,
+          priority: priority,
+          task: () => bytesLoader(page, session),
+        );
+        session.throwIfCancelled();
+        session.record('decode', page: page.index, detail: '${bytes.length}');
+        final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
         final codec = await decode(buffer);
         final ui.FrameInfo firstFrame;
         try {
@@ -504,6 +542,8 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
         if (!recorded || attempt + 1 >= maxAttempts) {
           rethrow;
         }
+      } finally {
+        ReaderV2PageLoader.endDecodeForKey(page.cacheKey);
       }
     }
     throw StateError('image decode exhausted all candidates');

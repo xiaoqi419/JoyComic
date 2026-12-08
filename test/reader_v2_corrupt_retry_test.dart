@@ -321,6 +321,74 @@ void main() {
     loader.confirmDecodeSuccess('r10-page-0');
     expect(await DiskImageCache.instance.read('r10-page-0'), isNull);
   });
+
+  testWidgets('concurrent preload eviction during active decode still falls back on decode failure (B-04 / R-10 并发回归)', (
+    tester,
+  ) async {
+    final requestedUrls = <String>[];
+    final loader = ReaderV2PageLoader(
+      maxCacheBytes: _valid1x1Png.length,
+      candidateFetcher: (url, _, __) async {
+        requestedUrls.add(url);
+        if (url == 'https://bad-concurrent.example/0.jpg') {
+          return Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 99, 99]);
+        }
+        return _valid1x1Png;
+      },
+    );
+    final session = ReaderV2Session(traceId: 'b04-r10-concurrent');
+    final scheduler = ReaderV2Scheduler(session: session);
+    addTearDown(scheduler.dispose);
+
+    const page0 = ReaderV2Page(
+      index: 0,
+      url: 'https://bad-concurrent.example/0.jpg',
+      fallbackUrls: <String>['https://good-concurrent.example/0.png'],
+      cacheKey: 'b04-r10-page-0',
+    );
+    const page1 = ReaderV2Page(
+      index: 1,
+      url: 'https://preload.example/1.png',
+      cacheKey: 'b04-r10-page-1',
+    );
+    final provider0 = ReaderV2ImageProvider(
+      page: page0,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+
+    var evictedDuringDecode = false;
+    await tester.runAsync(() async {
+      final completer = provider0.loadImage(provider0, (
+        ui.ImmutableBuffer buffer, {
+        ui.TargetImageSize Function(int, int)? getTargetSize,
+      }) async {
+        if (!evictedDuringDecode) {
+          evictedDuringDecode = true;
+          // Evict page0 from _bytesCache while page0 decode is active!
+          await loader.load(page1, session);
+        }
+        return PaintingBinding.instance.instantiateImageCodecWithSize(
+          buffer,
+          getTargetSize: getTargetSize,
+        );
+      });
+      final imageInfo = await _waitForImageSuccess(completer);
+      expect(imageInfo.image.width, 1);
+      imageInfo.dispose();
+    });
+
+    expect(
+      requestedUrls,
+      containsAllInOrder(<String>[
+        'https://bad-concurrent.example/0.jpg',
+        'https://preload.example/1.png',
+        'https://good-concurrent.example/0.png',
+      ]),
+    );
+  });
 }
 
 final class _ThrowingFirstFrameCodec implements ui.Codec {

@@ -287,4 +287,52 @@ void main() {
     );
     expect(resumed.type, ReaderType.network);
   });
+
+  test('plain-text Bad Gateway and header-only truncated GIF fail offline integrity and history resume (R-08 / B-07 / B-08 余项)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-text-gif-err-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final textErrFile = File(p.join(dir.path, '000001.jpg'));
+    final truncGifFile = File(p.join(dir.path, '000002.gif'));
+    await textErrFile.writeAsString('Bad Gateway');
+    // GIF89a header without trailing 0x3B terminator.
+    await truncGifFile.writeAsBytes(<int>[
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00,
+    ]);
+
+    final task = DownloadTask(
+      id: 7,
+      comicId: 'c7',
+      sourceKey: 'jm',
+      chapterId: 'ep-7',
+      title: 'Text And Truncated GIF',
+      chapterTitle: '第7话',
+      pageUrls: const <String>['https://img/0.jpg', 'https://img/1.gif'],
+      completedCount: 2,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    final integrity = inspectOfflineDownloadFiles(task);
+    expect(integrity.isComplete, isFalse);
+    expect(integrity.emptyCount, 2);
+    expect(() => ComicState.fromDownload(task), throwsStateError);
+
+    const record = ReadRecord(
+      source: 'jm',
+      comic: 'c7',
+      title: 'Text And Truncated GIF',
+      chapterId: 'ep-7',
+      chapterTitle: '第7话',
+      pageNo: 0,
+      updatedAt: 4000,
+    );
+    final resumed = resolveReadRecordState(
+      record,
+      findDownload: (_, __, ___) => task,
+    );
+    expect(resumed.type, ReaderType.network);
+  });
 }

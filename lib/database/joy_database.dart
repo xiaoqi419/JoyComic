@@ -35,7 +35,7 @@ class JoyDatabase {
   static final JoyDatabase instance = JoyDatabase._();
 
   /// 核心库当前 schema 版本。
-  static const int coreSchemaVersion = 3;
+  static const int coreSchemaVersion = 4;
 
   final DatabaseDirectoryProvider _databaseDirectory;
   final DatabaseOpener _openDatabase;
@@ -455,6 +455,27 @@ class JoyDatabase {
         db,
         table: 'video_history',
         columns: columns,
+        name: 'line_name',
+        definition: "TEXT NOT NULL DEFAULT ''",
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'episode_url',
+        definition: "TEXT NOT NULL DEFAULT ''",
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
+        name: 'episode_name_explicit',
+        definition: 'INTEGER',
+      );
+      _addColumnIfMissing(
+        db,
+        table: 'video_history',
+        columns: columns,
         name: 'position_ms',
         definition: 'INTEGER NOT NULL DEFAULT 0',
       );
@@ -482,6 +503,9 @@ class JoyDatabase {
           line_index INTEGER NOT NULL DEFAULT 0,
           episode_index INTEGER NOT NULL DEFAULT 0,
           episode_name TEXT NOT NULL DEFAULT '',
+          line_name TEXT NOT NULL DEFAULT '',
+          episode_url TEXT NOT NULL DEFAULT '',
+          episode_name_explicit INTEGER,
           position_ms INTEGER NOT NULL DEFAULT 0,
           duration_ms INTEGER NOT NULL DEFAULT 0,
           updated_at INTEGER NOT NULL DEFAULT 0,

@@ -2323,7 +2323,7 @@ void main() {
     expect(seenCalls.last.initialPos, const Duration(seconds: 50));
   });
 
-  testWidgets('VideoPlayerPage history resume on bare-URL line does not jump to explicit episode on another line (B-06 回归)', (
+  testWidgets('VideoPlayerPage preserves exact episode across line swaps and guards ambiguous legacy rows (B-06 线路换序回归)', (
     tester,
   ) async {
     final db = sqlite3.openInMemory();
@@ -2331,22 +2331,130 @@ void main() {
     JoyDatabase.migrateCore(db);
     final history = VideoHistoryHelper(db);
 
-    final mixedLines = parseMacCmsPlayLines(
-      playFrom: r'LineA_Bare$$$LineB_Explicit',
-      playUrl:
-          r'https://a.example/1.m3u8#https://a.example/2.m3u8'
-          r'$$$第1集$https://b.example/1.m3u8#第2集$https://b.example/2.m3u8',
-    );
-    expect(mixedLines[0].episodes[1].name, '第2集');
-    expect(mixedLines[0].episodes[1].hasExplicitName, isFalse);
-    expect(mixedLines[1].episodes[1].hasExplicitName, isTrue);
+    final bareLine = parseMacCmsPlayLines(
+      playFrom: r'LineA_Bare',
+      playUrl: r'https://a.example/1.m3u8#https://a.example/2.m3u8',
+    ).single;
+    final explicitLine = parseMacCmsPlayLines(
+      playFrom: r'LineB_Explicit',
+      playUrl: r'第1集$https://b.example/1.m3u8#第2集$https://b.example/2.m3u8',
+    ).single;
+    expect(bareLine.episodes[1].hasExplicitName, isFalse);
+    expect(explicitLine.episodes[1].hasExplicitName, isTrue);
 
-    // Case 1: Legacy history row storing auto-generated '第2集' on bare-URL LineA (lineIndex 0, ep 1).
+    Future<({String? source, Duration? initialPos, void Function(String, Duration, Duration)? onProgress})>
+    pumpWith({
+      required String videoId,
+      required List<VideoPlayLine> lines,
+    }) async {
+      String? resumedSource;
+      Duration? resumedPosition;
+      void Function(String mediaKey, Duration position, Duration duration)?
+          reportProgress;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerPage(
+            videoId: videoId,
+            sourceKey: 'picacg',
+            historyHelper: history,
+            remoteUriChecker: (_) async => true,
+            macCmsLoader: (_) async => Res(
+              UnifiedVideoDetail(
+                source: VideoSourceType.picacg,
+                id: videoId,
+                title: 'B06 Mixed Lines Swap',
+                description: '',
+                coverUrl: '',
+                lines: lines,
+              ),
+            ),
+            mediaKitBuilder: (
+              _,
+              source,
+              __,
+              initialPos,
+              onProgress,
+              ___,
+              ____,
+            ) {
+              resumedSource = source;
+              resumedPosition = initialPos;
+              reportProgress = onProgress;
+              return Text('mk:$source');
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (
+        source: resumedSource,
+        initialPos: resumedPosition,
+        onProgress: reportProgress,
+      );
+    }
+
+    // Scenario 1 & 3: Watch bare-URL LineA at index 0 -> reload same order AND swapped order [LineB, LineA].
+    var run = await pumpWith(
+      videoId: 'b06-bare-swap',
+      lines: <VideoPlayLine>[bareLine, explicitLine],
+    );
+    await tester.tap(find.text('第2集').first);
+    await tester.pumpAndSettle();
+    run.onProgress!(
+      '0:1',
+      const Duration(minutes: 2),
+      const Duration(minutes: 5),
+    );
+    final savedBare = history.find('picacg', 'b06-bare-swap')!;
+    expect(savedBare.episodeName, '');
+    expect(savedBare.episodeNameExplicit, isFalse);
+    expect(savedBare.lineName, 'LineA_Bare');
+    expect(savedBare.episodeUrl, 'https://a.example/2.m3u8');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    run = await pumpWith(
+      videoId: 'b06-bare-swap',
+      lines: <VideoPlayLine>[explicitLine, bareLine],
+    );
+    expect(run.source, 'https://a.example/2.m3u8');
+    expect(run.initialPos, const Duration(minutes: 2));
+
+    // Scenario 2: Watch explicit LineB at index 0 -> upstream swaps [LineA_Bare, LineB_Explicit] -> still resumes LineB!
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    run = await pumpWith(
+      videoId: 'b06-explicit-swap',
+      lines: <VideoPlayLine>[explicitLine, bareLine],
+    );
+    await tester.tap(find.text('第2集').first);
+    await tester.pumpAndSettle();
+    run.onProgress!(
+      '0:1',
+      const Duration(minutes: 2),
+      const Duration(minutes: 5),
+    );
+    final savedExplicit = history.find('picacg', 'b06-explicit-swap')!;
+    expect(savedExplicit.episodeNameExplicit, isTrue);
+    expect(savedExplicit.episodeName, '第2集');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    run = await pumpWith(
+      videoId: 'b06-explicit-swap',
+      lines: <VideoPlayLine>[bareLine, explicitLine],
+    );
+    expect(run.source, 'https://b.example/2.m3u8');
+    expect(run.initialPos, const Duration(minutes: 2));
+
+    // Scenario 4: Ambiguous legacy record (no URL, no lineName, episodeNameExplicit == null) avoids misapplying 2m.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
     history.upsert(
       const VideoHistoryRecord(
         sourceKey: 'picacg',
-        videoId: 'b06-mixed-lines',
-        title: 'B06 Mixed Lines',
+        videoId: 'b06-legacy-ambiguous',
+        title: 'Legacy Ambiguous',
         lineIndex: 0,
         episodeIndex: 1,
         episodeName: '第2集',
@@ -2355,62 +2463,13 @@ void main() {
         updatedAt: 1000,
       ),
     );
-
-    String? resumedSource;
-    Duration? resumedPosition;
-    void Function(String mediaKey, Duration position, Duration duration)?
-        reportProgress;
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: VideoPlayerPage(
-          videoId: 'b06-mixed-lines',
-          sourceKey: 'picacg',
-          historyHelper: history,
-          remoteUriChecker: (_) async => true,
-          macCmsLoader: (_) async => Res(
-            UnifiedVideoDetail(
-              source: VideoSourceType.picacg,
-              id: 'b06-mixed-lines',
-              title: 'B06 Mixed Lines',
-              description: '',
-              coverUrl: '',
-              lines: mixedLines,
-            ),
-          ),
-          mediaKitBuilder: (
-            _,
-            source,
-            __,
-            initialPos,
-            onProgress,
-            ___,
-            ____,
-          ) {
-            resumedSource = source;
-            resumedPosition = initialPos;
-            reportProgress = onProgress;
-            return Text('mk:$source');
-          },
-        ),
-      ),
+    run = await pumpWith(
+      videoId: 'b06-legacy-ambiguous',
+      lines: <VideoPlayLine>[bareLine, explicitLine],
     );
-    await tester.pumpAndSettle();
-
-    expect(resumedSource, 'https://a.example/2.m3u8');
-    expect(resumedPosition, const Duration(minutes: 2));
-
-    // Case 2: Updating progress on bare-URL LineA clears stored authoritative episodeName and still resumes on LineA.
-    reportProgress!(
-      '0:1',
-      const Duration(seconds: 150),
-      const Duration(minutes: 5),
-    );
-    final updatedRecord = history.find('picacg', 'b06-mixed-lines')!;
-    expect(updatedRecord.lineIndex, 0);
-    expect(updatedRecord.episodeIndex, 1);
-    expect(updatedRecord.episodeName, '');
-    expect(updatedRecord.positionMs, 150000);
+    expect(run.source, 'https://a.example/2.m3u8');
+    expect(run.initialPos, Duration.zero);
+    expect(history.find('picacg', 'b06-legacy-ambiguous')!.positionMs, 120000);
   });
 }
 
