@@ -605,8 +605,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     final episode = resolved.episode;
     if (episode == null) return;
 
-    final nextPosition = preservePosition ? _resumePosition : Duration.zero;
-    final nextDuration = preservePosition ? _lastDuration : Duration.zero;
+    final originLineIndex = _selectedLineIndex;
+    final originEpisodeIndex = _selectedEpisodeIndex;
 
     final loadGen = _loadGeneration;
     final playbackGen = ++_playbackGeneration;
@@ -626,6 +626,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
       });
       return;
     }
+
+    final sameOrigin =
+        _selectedLineIndex == originLineIndex &&
+        _selectedEpisodeIndex == originEpisodeIndex;
+    final nextPosition =
+        (preservePosition && sameOrigin) ? _resumePosition : Duration.zero;
+    final nextDuration =
+        (preservePosition && sameOrigin) ? _lastDuration : Duration.zero;
 
     setState(() {
       _selectedLineIndex = resolved.lineIndex;
@@ -655,11 +663,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     }
     final targetLine = detail.lines[lineIndex];
     if (targetLine.episodes.isEmpty) return;
-    final currentName = _currentEpisode?.name ?? '';
+    final currentEpisode = _currentEpisode;
+    final currentName = currentEpisode?.name ?? '';
     final matchedIndex = matchFallbackEpisodeIndex(
       targetLine.episodes,
       currentIndex: _selectedEpisodeIndex,
       currentName: currentName,
+      currentHasExplicitName: currentEpisode?.hasExplicitName ?? false,
     );
     if (matchedIndex != null) {
       await _switchSelection(
@@ -1326,7 +1336,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     int session,
     int playbackSession,
   ) async {
-    final currentName = _currentEpisode?.name ?? '';
+    final currentEpisode = _currentEpisode;
+    final currentName = currentEpisode?.name ?? '';
+    final currentHasExplicitName = currentEpisode?.hasExplicitName ?? false;
     for (var i = 0; i < _lines.length; i++) {
       if (i == _selectedLineIndex) continue;
       final eps = _lines[i].episodes;
@@ -1334,6 +1346,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
         eps,
         currentIndex: _selectedEpisodeIndex,
         currentName: currentName,
+        currentHasExplicitName: currentHasExplicitName,
       );
       if (targetIdx == null) continue;
       final candidateRaw = eps[targetIdx].url;
@@ -2497,17 +2510,23 @@ int? matchFallbackEpisodeIndex(
   List<VideoPlayEpisode> episodes, {
   required int currentIndex,
   required String currentName,
+  bool currentHasExplicitName = true,
 }) {
-  if (episodes.isEmpty) return null;
+  if (episodes.isEmpty || !currentHasExplicitName) return null;
   final cleanName = currentName.trim().toLowerCase();
   if (cleanName.isNotEmpty) {
     for (var i = 0; i < episodes.length; i++) {
-      if (episodes[i].name.trim().toLowerCase() == cleanName) return i;
+      final candidate = episodes[i];
+      if (candidate.hasExplicitName &&
+          candidate.name.trim().toLowerCase() == cleanName) {
+        return i;
+      }
     }
     return null;
   }
   if (currentIndex >= 0 &&
       currentIndex < episodes.length &&
+      episodes[currentIndex].hasExplicitName &&
       episodes[currentIndex].name.trim().isEmpty) {
     return currentIndex;
   }

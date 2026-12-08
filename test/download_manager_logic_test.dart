@@ -814,6 +814,108 @@ void main() {
       },
     );
   });
+
+  group('candidate markup validation (R-08)', () {
+    test(
+      'skips primary returning HTTP 200 HTML error page and saves valid fallback image',
+      () async {
+        final db = sqlite3.openInMemory();
+        final root = await Directory.systemTemp.createTemp('joycomic-r08-ok-');
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(db.dispose);
+        addTearDown(() async {
+          await server.close(force: true);
+          if (await root.exists()) await root.delete(recursive: true);
+        });
+        final requestedPaths = <String>[];
+        unawaited(() async {
+          await for (final request in server) {
+            requestedPaths.add(request.uri.path);
+            request.response.statusCode = HttpStatus.ok;
+            if (request.uri.path == '/primary.jpg') {
+              request.response.write('<!DOCTYPE html><html>200 error</html>');
+            } else {
+              request.response.add(<int>[1, 2, 3, 4]);
+            }
+            await request.response.close();
+          }
+        }());
+        JoyDatabase.migrateDownloads(db);
+        final helper = DownloadHelper(db);
+        final primaryUrl = 'http://${server.address.host}:${server.port}/primary.jpg';
+        final fallbackUrl = 'http://${server.address.host}:${server.port}/fallback.jpg';
+        final source = ComicSource.named(
+          name: 'FallbackTest',
+          key: 'test',
+          filePath: 'test',
+          loadComicPages: (_, __) async => Res<List<String>>(<String>[primaryUrl]),
+          getImageLoadingConfig: (_, __, ___) => <String, dynamic>{
+            'fallbackUrls': <String>[fallbackUrl],
+          },
+        );
+        final manager = _manager(helper, root, source);
+        addTearDown(manager.dispose);
+        await manager.initialize();
+
+        final task = await manager.enqueue(
+          sourceKey: 'test',
+          comicId: 'comic-r08',
+          chapterId: 'ep-r08',
+          title: 'R08',
+          coverUrl: '',
+          chapterTitle: 'R08',
+        );
+        await manager.whenIdle();
+
+        expect(task.status, DownloadStatus.completed);
+        expect(requestedPaths, <String>['/primary.jpg', '/fallback.jpg']);
+        expect(
+          await File(task.localPagePaths.single).readAsBytes(),
+          <int>[1, 2, 3, 4],
+        );
+      },
+    );
+
+    test(
+      'marks task failed when every candidate returns HTTP 200 HTML error page',
+      () async {
+        final db = sqlite3.openInMemory();
+        final root = await Directory.systemTemp.createTemp('joycomic-r08-fail-');
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(db.dispose);
+        addTearDown(() async {
+          await server.close(force: true);
+          if (await root.exists()) await root.delete(recursive: true);
+        });
+        unawaited(() async {
+          await for (final request in server) {
+            request.response.statusCode = HttpStatus.ok;
+            request.response.write('<html><body>Blocked</body></html>');
+            await request.response.close();
+          }
+        }());
+        JoyDatabase.migrateDownloads(db);
+        final helper = DownloadHelper(db);
+        final url = 'http://${server.address.host}:${server.port}/html-only.jpg';
+        final source = _source(pages: <String>[url]);
+        final manager = _manager(helper, root, source);
+        addTearDown(manager.dispose);
+        await manager.initialize();
+
+        final task = await manager.enqueue(
+          sourceKey: 'test',
+          comicId: 'comic-r08-fail',
+          chapterId: 'ep-r08-fail',
+          title: 'R08 Fail',
+          coverUrl: '',
+          chapterTitle: 'R08 Fail',
+        );
+        await manager.whenIdle();
+
+        expect(task.status, DownloadStatus.failed);
+      },
+    );
+  });
 }
 
 DownloadTask _completedTask(String chapterId, String directory) {

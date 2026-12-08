@@ -15,15 +15,19 @@ void main() {
     return ReadRecordHelper(database);
   }
 
-  ComicState state() => const ComicState(
+      ComicState state({
+        List<ReaderChapter>? chapters,
+        ReaderChapter? chapter,
+      }) => ComicState(
     id: 'comic-1',
     title: 'Comic',
     coverUrl: '',
     author: 'Author',
-    chapters: [
-      ReaderChapter(id: 'ep-1', order: 1, name: 'Chapter 1'),
-    ],
-    chapter: ReaderChapter(id: 'ep-1', order: 1, name: 'Chapter 1'),
+    chapters: chapters ??
+        const [
+          ReaderChapter(id: 'ep-1', order: 1, name: 'Chapter 1'),
+        ],
+    chapter: chapter ?? const ReaderChapter(id: 'ep-1', order: 1, name: 'Chapter 1'),
     pageNo: 0,
     sourceKey: 'jm',
     type: ReaderType.network,
@@ -207,6 +211,59 @@ void main() {
       expect(loggable, isNot(contains('token=secret')));
       expect(loggable, isNot(contains('Bearer secret')));
       expect(loggable, isNot(contains('Cookie: x=y')));
+    },
+  );
+
+  test(
+    'pageTurnForVertical scrolls tall last/single image until actual bottom is reached before switching chapters (R-09)',
+    () async {
+      final loadedChapters = <String>[];
+      final provider = ReaderProvider(
+        state: state(
+          chapters: const [
+            ReaderChapter(id: 'ep-1', order: 1, name: 'Chapter 1'),
+            ReaderChapter(id: 'ep-2', order: 2, name: 'Chapter 2'),
+          ],
+        ),
+        readRecordHelper: records(),
+        imageLoader: (comicId, ep) async {
+          final chapterId = ep ?? '';
+          loadedChapters.add(chapterId);
+          return Res<List<String>>(<String>[
+            'https://cdn.example/$chapterId/00001.webp',
+          ]);
+        },
+      );
+      addTearDown(provider.dispose);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(loadedChapters, <String>['ep-1']);
+      expect(provider.images, hasLength(1));
+
+      var atTop = true;
+      var atBottom = false;
+      final scrolls = <double>[];
+      provider.attachVerticalScrollActions(
+        Object(),
+        VerticalReaderScrollActions(
+          isAttached: () => true,
+          jumpToIndex: (_) {},
+          scrollBy: (offset, _) => scrolls.add(offset),
+          isAtTop: () => atTop,
+          isAtBottom: () => atBottom,
+        ),
+      );
+
+      // Single-page tall image (`pageNo == images.length - 1 == 0`) not yet scrolled to bottom: must scroll, not turn chapter.
+      provider.pageTurnForVertical(300);
+      expect(scrolls, <double>[300]);
+      expect(provider.chapter.id, 'ep-1');
+
+      // Once actual scroll reaches bottom, turning forward advances to ep-2.
+      atBottom = true;
+      provider.pageTurnForVertical(300);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(loadedChapters, <String>['ep-1', 'ep-2']);
+      expect(provider.chapter.id, 'ep-2');
     },
   );
 }

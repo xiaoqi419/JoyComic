@@ -42,6 +42,15 @@ final class ReaderV2PageLoader {
   final int maxCacheBytes;
   final LinkedHashMap<String, Uint8List> _bytesCache =
       LinkedHashMap<String, Uint8List>();
+  final Map<
+    String,
+    ({String url, bool isJm, bool hasFallbacks, Uint8List bytes})
+  > _pendingDecode = <
+    String,
+    ({String url, bool isJm, bool hasFallbacks, Uint8List bytes})
+  >{};
+  final Map<String, Set<String>> _decodeFailedCandidates =
+      <String, Set<String>>{};
   int _cacheBytes = 0;
 
   void evictMemory(String cacheKey) {
@@ -49,6 +58,60 @@ final class ReaderV2PageLoader {
     if (removed != null) {
       _cacheBytes -= removed.length;
     }
+    _pendingDecode.remove(cacheKey);
+  }
+
+  void confirmDecodeSuccess(String cacheKey) {
+    final pending = _pendingDecode.remove(cacheKey);
+    if (pending == null) return;
+    _recordCandidateSuccess(
+      pending.url,
+      isJm: pending.isJm,
+      hasFallbacks: pending.hasFallbacks,
+    );
+    unawaited(DiskImageCache.instance.write(cacheKey, pending.bytes));
+  }
+
+  bool recordDecodeFailure(String cacheKey) {
+    final pending = _pendingDecode.remove(cacheKey);
+    final removedBytes = _bytesCache.remove(cacheKey);
+    if (removedBytes != null) {
+      _cacheBytes -= removedBytes.length;
+    }
+    if (pending == null) return false;
+    _decodeFailedCandidates
+        .putIfAbsent(cacheKey, () => <String>{})
+        .add(pending.url);
+    _recordCandidateFailure(
+      pending.url,
+      StateError('invalid image decode'),
+      isJm: pending.isJm,
+      hasFallbacks: pending.hasFallbacks,
+    );
+    return true;
+  }
+
+  static void confirmDecodeSuccessForKey(String cacheKey) {
+    _activeLoaders.removeWhere((ref) {
+      final loader = ref.target;
+      if (loader == null) return true;
+      loader.confirmDecodeSuccess(cacheKey);
+      return false;
+    });
+  }
+
+  static Future<bool> recordDecodeFailureForKey(String cacheKey) async {
+    var recorded = false;
+    _activeLoaders.removeWhere((ref) {
+      final loader = ref.target;
+      if (loader == null) return true;
+      if (loader.recordDecodeFailure(cacheKey)) {
+        recorded = true;
+      }
+      return false;
+    });
+    await evictCache(cacheKey);
+    return recorded;
   }
 
   static Future<void> evictCache(String cacheKey) async {
@@ -111,13 +174,22 @@ final class ReaderV2PageLoader {
       ...page.fallbackUrls,
     }.where((url) => url.trim().isNotEmpty).toList(growable: false);
     final jmRequest = isJmImageUrl(page.url);
-    final candidates = jmRequest
+    final orderedCandidates = jmRequest
         ? jmImageHealth.orderUrls(rawCandidates)
         : (rawCandidates.length > 1
               ? SourceDomainRegistry.instance
                     .imageHealth('shared-media')
                     .orderUrls(rawCandidates)
               : rawCandidates);
+    final failedDecode = _decodeFailedCandidates[page.cacheKey];
+    final candidates = (failedDecode != null && failedDecode.isNotEmpty)
+        ? () {
+            final untried = orderedCandidates
+                .where((url) => !failedDecode.contains(url))
+                .toList(growable: false);
+            return untried.isNotEmpty ? untried : orderedCandidates;
+          }()
+        : orderedCandidates;
     Object? lastError;
     StackTrace? lastStack;
     for (final candidate in candidates) {
@@ -135,42 +207,25 @@ final class ReaderV2PageLoader {
         if (!_looksLikeImage(bytes)) {
           throw StateError('invalid image bytes len=${bytes.length}');
         }
-        final candidateUri = Uri.tryParse(candidate);
-        final host = candidateUri?.host;
-        if (host != null && host.isNotEmpty) {
-          if (jmRequest) {
-            jmImageHealth.recordSuccess(host);
-            jmBaseUrl = '${candidateUri!.scheme}://$host';
-          } else if (page.fallbackUrls.isNotEmpty) {
-            SourceDomainRegistry.instance
-                .imageHealth('shared-media')
-                .recordSuccess(host);
-          }
-        }
         session.record('bytes', page: page.index, detail: '${bytes.length}');
         _store(page.cacheKey, bytes);
-        unawaited(DiskImageCache.instance.write(page.cacheKey, bytes));
+        _pendingDecode[page.cacheKey] = (
+          url: candidate,
+          isJm: jmRequest,
+          hasFallbacks: page.fallbackUrls.isNotEmpty,
+          bytes: bytes,
+        );
         return bytes;
       } catch (error, stackTrace) {
         if (error is ReaderV2Cancelled) rethrow;
         lastError = error;
         lastStack = stackTrace;
-        final host = Uri.tryParse(candidate)?.host;
-        if (host != null && host.isNotEmpty) {
-          if (jmRequest) {
-            jmImageHealth.recordFailure(host, _imageFailure(error));
-          } else if (page.fallbackUrls.isNotEmpty) {
-            final imgFail = _imageFailure(error);
-            SourceDomainRegistry.instance
-                .imageHealth('shared-media')
-                .recordFailure(
-                  host,
-                  imgFail == ImageFailure.timeout
-                      ? EndpointFailureClass.timeout
-                      : EndpointFailureClass.network,
-                );
-          }
-        }
+        _recordCandidateFailure(
+          candidate,
+          error,
+          isJm: jmRequest,
+          hasFallbacks: page.fallbackUrls.isNotEmpty,
+        );
         session.record('candidate-error', page: page.index, detail: '$error');
       }
     }
@@ -178,6 +233,47 @@ final class ReaderV2PageLoader {
       lastError ?? StateError('no image candidate'),
       lastStack ?? StackTrace.current,
     );
+  }
+
+  void _recordCandidateSuccess(
+    String candidate, {
+    required bool isJm,
+    required bool hasFallbacks,
+  }) {
+    final candidateUri = Uri.tryParse(candidate);
+    final host = candidateUri?.host;
+    if (host == null || host.isEmpty) return;
+    if (isJm) {
+      jmImageHealth.recordSuccess(host);
+      jmBaseUrl = '${candidateUri!.scheme}://$host';
+    } else if (hasFallbacks) {
+      SourceDomainRegistry.instance
+          .imageHealth('shared-media')
+          .recordSuccess(host);
+    }
+  }
+
+  void _recordCandidateFailure(
+    String candidate,
+    Object error, {
+    required bool isJm,
+    required bool hasFallbacks,
+  }) {
+    final host = Uri.tryParse(candidate)?.host;
+    if (host == null || host.isEmpty) return;
+    if (isJm) {
+      jmImageHealth.recordFailure(host, _imageFailure(error));
+    } else if (hasFallbacks) {
+      final imgFail = _imageFailure(error);
+      SourceDomainRegistry.instance
+          .imageHealth('shared-media')
+          .recordFailure(
+            host,
+            imgFail == ImageFailure.timeout
+                ? EndpointFailureClass.timeout
+                : EndpointFailureClass.network,
+          );
+    }
   }
 
   Uint8List? _takeCached(String key) {
@@ -334,20 +430,30 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
   }
 
   Future<ui.Codec> _loadCodec(ImageDecoderCallback decode) async {
-    final bytes = await scheduler.schedule<Uint8List>(
-      key: page.cacheKey,
-      page: page.index,
-      priority: priority,
-      task: () => bytesLoader(page, session),
-    );
-    session.throwIfCancelled();
-    session.record('decode', page: page.index, detail: '${bytes.length}');
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    try {
-      return await decode(buffer);
-    } catch (_) {
-      await ReaderV2PageLoader.evictCache(page.cacheKey);
-      rethrow;
+    final maxAttempts = (page.fallbackUrls.length + 1).clamp(1, 4);
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      final bytes = await scheduler.schedule<Uint8List>(
+        key: page.cacheKey,
+        page: page.index,
+        priority: priority,
+        task: () => bytesLoader(page, session),
+      );
+      session.throwIfCancelled();
+      session.record('decode', page: page.index, detail: '${bytes.length}');
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      try {
+        final codec = await decode(buffer);
+        ReaderV2PageLoader.confirmDecodeSuccessForKey(page.cacheKey);
+        return codec;
+      } catch (_) {
+        final recorded = await ReaderV2PageLoader.recordDecodeFailureForKey(
+          page.cacheKey,
+        );
+        if (!recorded || attempt + 1 >= maxAttempts) {
+          rethrow;
+        }
+      }
     }
+    throw StateError('image decode exhausted all candidates');
   }
 }

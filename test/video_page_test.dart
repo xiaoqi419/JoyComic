@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:joycomic/database/joy_database.dart';
 import 'package:joycomic/database/video_history_helper.dart';
 import 'package:joycomic/network/jm/jm_video_models.dart';
+import 'package:joycomic/network/maccms/maccms_video_models.dart';
 import 'package:joycomic/network/res.dart';
 import 'package:joycomic/network/video/video_source_models.dart';
 import 'package:joycomic/views/video/video_page.dart';
@@ -2167,6 +2168,159 @@ void main() {
     await tester.tap(find.byKey(const Key('probe-fullscreen-btn')));
     await tester.pumpAndSettle();
     expect(createdStates, hasLength(1));
+  });
+
+  testWidgets('VideoPlayerPage skips auto-numbered bare-URL lines on failover and prompts on manual switch (B-05 补充)', (
+    tester,
+  ) async {
+    final parsedLines = parseMacCmsPlayLines(
+      playFrom: r'LineA$$$LineB_MissingEp2$$$LineC_Named',
+      playUrl:
+          r'https://a.example/1.m3u8#https://a.example/2.m3u8#https://a.example/3.m3u8'
+          r'$$$https://b.example/1.m3u8#https://b.example/3.m3u8'
+          r'$$$第1集$https://c.example/1.m3u8#第2集$https://c.example/2.m3u8',
+    );
+    expect(parsedLines[0].episodes[1].hasExplicitName, isFalse);
+
+    final seenSources = <String>[];
+    VoidCallback? triggerFailure;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'b05-bare-url',
+          sourceKey: 'picacg',
+          initialLineIndex: 0,
+          initialEpisodeIndex: 1,
+          remoteUriChecker: (_) async => true,
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'b05-bare-url',
+              title: 'B05 Bare URLs',
+              description: '',
+              coverUrl: '',
+              lines: parsedLines,
+            ),
+          ),
+          directPlayerBuilder: (_, source, onFailure) {
+            seenSources.add(source);
+            triggerFailure = onFailure;
+            return Text('player:$source');
+          },
+          directHlsWebViewBuilder: (_, source, __) => Text('hls-web:$source'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenSources, <String>['https://a.example/2.m3u8']);
+
+    // Manual switch to LineB (which only has auto-numbered 第2集 at index 1) should prompt instead of jumping.
+    await tester.tap(find.byKey(const ValueKey<String>('video-line-1')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('未找到「第2集」'), findsOneWidget);
+    expect(seenSources, <String>['https://a.example/2.m3u8']);
+
+    // Close picker sheet before testing automatic failover on native failure.
+    Navigator.of(tester.element(find.textContaining('未找到「第2集」'))).pop();
+    await tester.pumpAndSettle();
+
+    // Auto failover cannot match anonymous episode identity, so it falls through to WebView without playing LineB or LineC.
+    triggerFailure!();
+    await tester.pumpAndSettle();
+    expect(seenSources, <String>['https://a.example/2.m3u8']);
+    expect(seenSources, isNot(contains('https://b.example/3.m3u8')));
+    expect(find.text('hls-web:https://a.example/2.m3u8'), findsOneWidget);
+  });
+
+  testWidgets('VideoPlayerPage manual line switch reads live position after async URI validation (V-03)', (
+    tester,
+  ) async {
+    final allowCheck = Completer<bool>();
+    final seenCalls = <({String source, Duration initialPos})>[];
+    void Function(String mediaKey, Duration position, Duration duration)?
+        reportProgress;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerPage(
+          videoId: 'v03-live-pos',
+          sourceKey: 'picacg',
+          initialLineIndex: 0,
+          initialEpisodeIndex: 0,
+          remoteUriChecker: (uri) {
+            if (uri.host == 'b.example') return allowCheck.future;
+            return Future<bool>.value(true);
+          },
+          macCmsLoader: (_) async => Res(
+            UnifiedVideoDetail(
+              source: VideoSourceType.picacg,
+              id: 'v03-live-pos',
+              title: 'V03 Live Position',
+              description: '',
+              coverUrl: '',
+              lines: <VideoPlayLine>[
+                VideoPlayLine(
+                  name: 'LineA',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://a.example/1.m3u8',
+                      index: 0,
+                    ),
+                  ],
+                ),
+                VideoPlayLine(
+                  name: 'LineB',
+                  episodes: const <VideoPlayEpisode>[
+                    VideoPlayEpisode(
+                      name: '第1集',
+                      url: 'https://b.example/1.m3u8',
+                      index: 0,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          mediaKitBuilder: (
+            _,
+            source,
+            mediaKey,
+            initialPos,
+            onProgress,
+            __,
+            ___,
+          ) {
+            seenCalls.add((source: source, initialPos: initialPos));
+            reportProgress = onProgress;
+            return Text('mk:$source');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(seenCalls.last.source, 'https://a.example/1.m3u8');
+
+    // Progress is at 30s when user requests switching to LineB.
+    reportProgress!(
+      '0:0',
+      const Duration(seconds: 30),
+      const Duration(minutes: 5),
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('video-line-1')));
+    await tester.pump();
+
+    // While URI validation is still pending, LineA continues playing to 50s.
+    reportProgress!(
+      '0:0',
+      const Duration(seconds: 50),
+      const Duration(minutes: 5),
+    );
+    allowCheck.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(seenCalls.last.source, 'https://b.example/1.m3u8');
+    expect(seenCalls.last.initialPos, const Duration(seconds: 50));
   });
 }
 

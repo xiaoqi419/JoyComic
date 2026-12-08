@@ -51,13 +51,20 @@ Future<File> exportImagesToPdf({
   final document = pw.Document(title: title);
   var addedPages = 0;
 
-  for (final file in imageFiles) {
-    if (!await file.exists()) continue;
+  for (var i = 0; i < imageFiles.length; i++) {
+    final file = imageFiles[i];
+    if (!await file.exists()) {
+      throw StateError('第 ${i + 1} 页离线图片缺失或为空，请先补下后再导出 PDF');
+    }
     final rawBytes = await file.readAsBytes();
-    if (rawBytes.isEmpty) continue;
+    if (rawBytes.isEmpty) {
+      throw StateError('第 ${i + 1} 页离线图片缺失或为空，请先补下后再导出 PDF');
+    }
 
     final decoded = img.decodeImage(rawBytes);
-    if (decoded == null || decoded.width <= 0 || decoded.height <= 0) continue;
+    if (decoded == null || decoded.width <= 0 || decoded.height <= 0) {
+      throw StateError('第 ${i + 1} 页图片已损坏或无法解码，请先补下后再导出 PDF');
+    }
 
     final Uint8List pdfImageBytes;
     if (_isJpegBytes(rawBytes) || _isPngBytes(rawBytes)) {

@@ -114,11 +114,15 @@ final class VerticalReaderScrollActions {
     required this.isAttached,
     required this.jumpToIndex,
     required this.scrollBy,
+    this.isAtTop,
+    this.isAtBottom,
   });
 
   final bool Function() isAttached;
   final ValueChanged<int> jumpToIndex;
   final void Function(double offset, Duration duration) scrollBy;
+  final bool Function()? isAtTop;
+  final bool Function()? isAtBottom;
 }
 // ============================ ReaderProvider ============================
 
@@ -674,7 +678,8 @@ class ReaderProvider extends ChangeNotifier {
     final actions = _verticalScrollActions;
     if (actions == null || !actions.isAttached()) return;
 
-    if (_pageNo == 0 && offset < 0) {
+    final atTop = actions.isAtTop?.call() ?? (_pageNo == 0);
+    if (atTop && offset < 0) {
       if (!isFirstChapter) {
         goPrevious();
       } else {
@@ -683,7 +688,9 @@ class ReaderProvider extends ChangeNotifier {
       return;
     }
 
-    if (_pageNo == _images.length - 1 && offset > 0) {
+    final atBottom =
+        actions.isAtBottom?.call() ?? (_pageNo == _images.length - 1);
+    if (atBottom && offset > 0) {
       if (!isLastChapter) {
         goNext();
       } else {

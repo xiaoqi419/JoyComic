@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:joycomic/database/read_record_helper.dart';
 import 'package:joycomic/foundation/download_task.dart';
 import 'package:joycomic/foundation/pdf_exporter.dart';
@@ -112,9 +113,10 @@ void main() {
       if (await dir.exists()) await dir.delete(recursive: true);
     });
 
-    final file0 = File(p.join(dir.path, DownloadTask.pageFileName(0, 'https://img/0.jpg')));
+    final validPng = img.encodePng(img.Image(width: 2, height: 2));
+    final file0 = File(p.join(dir.path, DownloadTask.pageFileName(0, 'https://img/0.png')));
     final file1 = File(p.join(dir.path, DownloadTask.pageFileName(1, 'https://img/1.jpg')));
-    await file0.writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+    await file0.writeAsBytes(validPng);
     await file1.writeAsString('  <!DOCTYPE html><html><body>502 Bad Gateway</body></html>');
 
     final task = DownloadTask(
@@ -124,7 +126,7 @@ void main() {
       chapterId: 'ep-html',
       title: 'Corrupt HTML Chapter',
       chapterTitle: '第3话',
-      pageUrls: const <String>['https://img/0.jpg', 'https://img/1.jpg'],
+      pageUrls: const <String>['https://img/0.png', 'https://img/1.jpg'],
       completedCount: 2,
       directory: dir.path,
       status: DownloadStatus.completed,
@@ -156,5 +158,90 @@ void main() {
       exportDownloadTaskToPdf(task, outputDirectory: dir),
       throwsStateError,
     );
+  });
+
+  test('PDF export rejects truncated JPEG instead of producing partial PDF (R-07)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-r07-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final file0 = File(p.join(dir.path, '000001.jpg'));
+    final file1 = File(p.join(dir.path, '000002.png'));
+    await file0.writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 99, 99]);
+    await file1.writeAsBytes(img.encodePng(img.Image(width: 10, height: 10)));
+
+    await expectLater(
+      exportImagesToPdf(
+        imageFiles: <File>[file0, file1],
+        outputFile: File(p.join(dir.path, 'out.pdf')),
+      ),
+      throwsStateError,
+    );
+
+    final task = DownloadTask(
+      id: 4,
+      comicId: 'c4',
+      sourceKey: 'jm',
+      chapterId: 'ep-r07',
+      title: 'Truncated Chapter',
+      chapterTitle: '第4话',
+      pageUrls: const <String>['https://img/0.jpg', 'https://img/1.png'],
+      completedCount: 2,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+    await expectLater(
+      exportDownloadTaskToPdf(task, outputDirectory: dir),
+      throwsStateError,
+    );
+  });
+
+  test('UTF-8 BOM HTML error pages and truncated JPEGs fail offline integrity checks (B-07, B-08 补充)', () async {
+    final dir = await Directory.systemTemp.createTemp('joycomic-bom-trunc-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    final bomHtml = File(p.join(dir.path, '000001.jpg'));
+    final truncatedJpg = File(p.join(dir.path, '000002.jpg'));
+    await bomHtml.writeAsBytes(<int>[
+      0xEF, 0xBB, 0xBF,
+      ...'<!DOCTYPE html><html>error</html>'.codeUnits,
+    ]);
+    await truncatedJpg.writeAsBytes(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46]);
+
+    final task = DownloadTask(
+      id: 5,
+      comicId: 'c5',
+      sourceKey: 'picacg',
+      chapterId: 'ep-5',
+      title: 'BOM And Truncated',
+      chapterTitle: '第5话',
+      pageUrls: const <String>['https://img/0.jpg', 'https://img/1.jpg'],
+      completedCount: 2,
+      directory: dir.path,
+      status: DownloadStatus.completed,
+    );
+
+    final integrity = inspectOfflineDownloadFiles(task);
+    expect(integrity.isComplete, isFalse);
+    expect(integrity.emptyCount, 2);
+    expect(() => ComicState.fromDownload(task), throwsStateError);
+
+    const record = ReadRecord(
+      source: 'picacg',
+      comic: 'c5',
+      title: 'BOM And Truncated',
+      chapterId: 'ep-5',
+      chapterTitle: '第5话',
+      pageNo: 0,
+      updatedAt: 2000,
+    );
+    final resumed = resolveReadRecordState(
+      record,
+      findDownload: (_, __, ___) => task,
+    );
+    expect(resumed.type, ReaderType.network);
   });
 }

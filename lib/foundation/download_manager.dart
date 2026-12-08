@@ -504,15 +504,30 @@ class DownloadManager extends ChangeNotifier implements PartialDownloadStore {
                 throw StateError('图片 ${index + 1} 返回空数据');
               }
             }
+            if (!await isUsablePageFile(temporary)) {
+              if (await temporary.exists()) {
+                await _assertManagedPath(temporary.path);
+                await temporary.delete();
+              }
+              throw StateError('图片 ${index + 1} 返回无效或损坏内容');
+            }
             candidateSucceeded = true;
             break;
           } on DioException catch (error) {
+            if (await temporary.exists()) {
+              await _assertManagedPath(temporary.path);
+              await temporary.delete();
+            }
             if (CancelToken.isCancel(error) ||
                 task.status != DownloadStatus.downloading) {
               rethrow;
             }
             lastCandidateError = error;
           } catch (error) {
+            if (await temporary.exists()) {
+              await _assertManagedPath(temporary.path);
+              await temporary.delete();
+            }
             lastCandidateError = error;
           }
         }

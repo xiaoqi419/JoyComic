@@ -48,6 +48,14 @@ class _ReaderV2VerticalState extends State<ReaderV2Vertical> {
         isAttached: () => _scrollController.hasClients,
         jumpToIndex: _jumpToIndex,
         scrollBy: _scrollBy,
+        isAtTop: () =>
+            _scrollController.hasClients &&
+            _scrollController.position.pixels <=
+                _scrollController.position.minScrollExtent + 1.0,
+        isAtBottom: () =>
+            _scrollController.hasClients &&
+            _scrollController.position.pixels >=
+                _scrollController.position.maxScrollExtent - 1.0,
       ),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -68,6 +76,14 @@ class _ReaderV2VerticalState extends State<ReaderV2Vertical> {
           isAttached: () => _scrollController.hasClients,
           jumpToIndex: _jumpToIndex,
           scrollBy: _scrollBy,
+          isAtTop: () =>
+              _scrollController.hasClients &&
+              _scrollController.position.pixels <=
+                  _scrollController.position.minScrollExtent + 1.0,
+          isAtBottom: () =>
+              _scrollController.hasClients &&
+              _scrollController.position.pixels >=
+                  _scrollController.position.maxScrollExtent - 1.0,
         ),
       );
     }

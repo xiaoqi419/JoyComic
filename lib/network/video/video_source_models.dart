@@ -38,11 +38,13 @@ class VideoPlayEpisode {
     required this.name,
     required this.url,
     required this.index,
+    this.hasExplicitName = true,
   });
 
   final String name;
   final String url;
   final int index;
+  final bool hasExplicitName;
 }
 
 class VideoPlayLine {
@@ -139,11 +141,12 @@ class UnifiedVideoDetail {
     if (cleanName.isNotEmpty) {
       final preferredEpisodes = lines[safeLine].episodes;
       for (var i = 0; i < preferredEpisodes.length; i++) {
-        if (preferredEpisodes[i].name.trim().toLowerCase() == cleanName) {
+        final ep = preferredEpisodes[i];
+        if (ep.hasExplicitName && ep.name.trim().toLowerCase() == cleanName) {
           return (
             lineIndex: safeLine,
             episodeIndex: i,
-            episode: preferredEpisodes[i],
+            episode: ep,
           );
         }
       }
@@ -151,11 +154,12 @@ class UnifiedVideoDetail {
         if (li == safeLine) continue;
         final eps = lines[li].episodes;
         for (var ei = 0; ei < eps.length; ei++) {
-          if (eps[ei].name.trim().toLowerCase() == cleanName) {
+          final ep = eps[ei];
+          if (ep.hasExplicitName && ep.name.trim().toLowerCase() == cleanName) {
             return (
               lineIndex: li,
               episodeIndex: ei,
-              episode: eps[ei],
+              episode: ep,
             );
           }
         }

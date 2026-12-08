@@ -192,30 +192,127 @@ class DownloadTask {
 typedef DownloadItem = DownloadTask;
 
 /// Returns whether leading file bytes look like an HTML/XML error page rather
-/// than an encoded image payload.
+/// than an encoded image payload (handling UTF-8 and UTF-16 BOM prefixes).
 bool looksLikeOfflineMarkupError(List<int> headerBytes) {
   if (headerBytes.isEmpty) return true;
-  final prefix = String.fromCharCodes(headerBytes).trimLeft().toLowerCase();
+  final String text;
+  if (headerBytes.length >= 3 &&
+      headerBytes[0] == 0xEF &&
+      headerBytes[1] == 0xBB &&
+      headerBytes[2] == 0xBF) {
+    text = String.fromCharCodes(headerBytes.sublist(3));
+  } else if (headerBytes.length >= 4 &&
+      headerBytes[0] == 0xFF &&
+      headerBytes[1] == 0xFE) {
+    final units = <int>[];
+    for (var i = 2; i + 1 < headerBytes.length; i += 2) {
+      units.add(headerBytes[i] | (headerBytes[i + 1] << 8));
+    }
+    text = String.fromCharCodes(units);
+  } else if (headerBytes.length >= 4 &&
+      headerBytes[0] == 0xFE &&
+      headerBytes[1] == 0xFF) {
+    final units = <int>[];
+    for (var i = 2; i + 1 < headerBytes.length; i += 2) {
+      units.add((headerBytes[i] << 8) | headerBytes[i + 1]);
+    }
+    text = String.fromCharCodes(units);
+  } else {
+    text = String.fromCharCodes(headerBytes);
+  }
+  final prefix = text.trimLeft().toLowerCase();
   return prefix.startsWith('<!doctype') ||
       prefix.startsWith('<html') ||
       prefix.startsWith('<?xml') ||
       prefix.startsWith('<head') ||
       prefix.startsWith('<body') ||
-      prefix.startsWith('<script');
+      prefix.startsWith('<script') ||
+      prefix.startsWith('<svg');
 }
 
-/// Synchronously checks whether [file] exists, is non-empty, and does not begin
-/// with HTML/XML markup.
+bool _containsSubsequence(List<int> haystack, List<int> needle) {
+  if (needle.isEmpty || haystack.length < needle.length) return false;
+  for (var i = 0; i <= haystack.length - needle.length; i++) {
+    var matched = true;
+    for (var j = 0; j < needle.length; j++) {
+      if (haystack[i + j] != needle[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+bool _looksLikeTruncatedImageContainer(
+  int fileLength,
+  List<int> headerBytes,
+  List<int> tailBytes,
+) {
+  // JPEG SOI (`FF D8`) must end cleanly with an EOI marker (`FF D9`).
+  if (headerBytes.length >= 2 &&
+      headerBytes[0] == 0xFF &&
+      headerBytes[1] == 0xD8) {
+    if (fileLength < 12) return true;
+    return !_containsSubsequence(tailBytes, const <int>[0xFF, 0xD9]);
+  }
+  // PNG signature must end with an IEND chunk (`49 45 4E 44`).
+  if (headerBytes.length >= 8 &&
+      headerBytes[0] == 0x89 &&
+      headerBytes[1] == 0x50 &&
+      headerBytes[2] == 0x4E &&
+      headerBytes[3] == 0x47 &&
+      headerBytes[4] == 0x0D &&
+      headerBytes[5] == 0x0A &&
+      headerBytes[6] == 0x1A &&
+      headerBytes[7] == 0x0A) {
+    if (fileLength < 24) return true;
+    return !_containsSubsequence(tailBytes, const <int>[0x49, 0x45, 0x4E, 0x44]);
+  }
+  // WebP (`RIFF....WEBP`) must contain at least its declared RIFF payload size.
+  if (headerBytes.length >= 12 &&
+      headerBytes[0] == 0x52 &&
+      headerBytes[1] == 0x49 &&
+      headerBytes[2] == 0x46 &&
+      headerBytes[3] == 0x46 &&
+      headerBytes[8] == 0x57 &&
+      headerBytes[9] == 0x45 &&
+      headerBytes[10] == 0x42 &&
+      headerBytes[11] == 0x50) {
+    if (fileLength < 16) return true;
+    final riffPayloadSize =
+        headerBytes[4] |
+        (headerBytes[5] << 8) |
+        (headerBytes[6] << 16) |
+        (headerBytes[7] << 24);
+    if (riffPayloadSize + 8 > fileLength) return true;
+  }
+  return false;
+}
+
+/// Synchronously checks whether [file] exists, is non-empty, does not begin
+/// with HTML/XML markup, and is not an obviously truncated image container.
 bool isUsableOfflinePageFileSync(File file) {
   try {
     if (!file.existsSync()) return false;
     final length = file.lengthSync();
     if (length <= 0) return false;
     final headerLength = length < 64 ? length : 64;
+    final tailStart = length > 64 ? length - 64 : 0;
+    final tailLength = length - tailStart;
     final raf = file.openSync();
     try {
       final headerBytes = raf.readSync(headerLength);
-      return !looksLikeOfflineMarkupError(headerBytes);
+      if (looksLikeOfflineMarkupError(headerBytes)) return false;
+      final List<int> tailBytes;
+      if (tailStart == 0 && tailLength <= headerBytes.length) {
+        tailBytes = headerBytes;
+      } else {
+        raf.setPositionSync(tailStart);
+        tailBytes = raf.readSync(tailLength);
+      }
+      return !_looksLikeTruncatedImageContainer(length, headerBytes, tailBytes);
     } finally {
       raf.closeSync();
     }
@@ -224,8 +321,8 @@ bool isUsableOfflinePageFileSync(File file) {
   }
 }
 
-/// Asynchronously checks whether [file] exists, is non-empty, and does not
-/// begin with HTML/XML markup.
+/// Asynchronously checks whether [file] exists, is non-empty, does not begin
+/// with HTML/XML markup, and is not an obviously truncated image container.
 Future<bool> isUsableOfflinePageFile(File file) async {
   try {
     if (!await file.exists()) return false;
@@ -237,7 +334,19 @@ Future<bool> isUsableOfflinePageFile(File file) async {
       headerBytes.addAll(chunk);
       if (headerBytes.length >= headerLength) break;
     }
-    return !looksLikeOfflineMarkupError(headerBytes);
+    if (looksLikeOfflineMarkupError(headerBytes)) return false;
+    final tailStart = length > 64 ? length - 64 : 0;
+    final List<int> tailBytes;
+    if (tailStart == 0) {
+      tailBytes = headerBytes;
+    } else {
+      final tailCollected = <int>[];
+      await for (final chunk in file.openRead(tailStart, length)) {
+        tailCollected.addAll(chunk);
+      }
+      tailBytes = tailCollected;
+    }
+    return !_looksLikeTruncatedImageContainer(length, headerBytes, tailBytes);
   } on FileSystemException {
     return false;
   }

@@ -98,6 +98,74 @@ void main() {
     await cache.delete('corrupt-key');
     expect(await cache.read('corrupt-key'), isNull);
   });
+
+  testWidgets('decode failure attributes fault to primary URL and falls back immediately (B-04 补充)', (
+    tester,
+  ) async {
+    final requestedUrls = <String>[];
+    final loader = ReaderV2PageLoader(
+      candidateFetcher: (url, _, __) async {
+        requestedUrls.add(url);
+        if (url == 'https://bad.example/page1.jpg') {
+          return Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 99, 99]);
+        }
+        return _valid1x1Png;
+      },
+    );
+    final session = ReaderV2Session(traceId: 'b04-fallback-attrib');
+    final scheduler = ReaderV2Scheduler(session: session);
+    addTearDown(scheduler.dispose);
+
+    const page = ReaderV2Page(
+      index: 0,
+      url: 'https://bad.example/page1.jpg',
+      fallbackUrls: <String>['https://good.example/page1.jpg'],
+      cacheKey: 'b04-fallback-key',
+    );
+    final provider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+
+    await tester.runAsync(() async {
+      final completer = provider.loadImage(
+        provider,
+        PaintingBinding.instance.instantiateImageCodecWithSize,
+      );
+      final imageInfo = await _waitForImageSuccess(completer);
+      expect(imageInfo.image.width, 1);
+      expect(imageInfo.image.height, 1);
+      imageInfo.dispose();
+    });
+
+    expect(
+      requestedUrls,
+      <String>['https://bad.example/page1.jpg', 'https://good.example/page1.jpg'],
+    );
+
+    // Next attempt for the same page avoids repeating the failed primary candidate first.
+    final secondProvider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+    await ReaderV2PageLoader.evictCache(page.cacheKey);
+    await tester.runAsync(() async {
+      final completer = secondProvider.loadImage(
+        secondProvider,
+        PaintingBinding.instance.instantiateImageCodecWithSize,
+      );
+      final imageInfo = await _waitForImageSuccess(completer);
+      imageInfo.dispose();
+    });
+
+    expect(requestedUrls.last, 'https://good.example/page1.jpg');
+  });
 }
 
 Future<Object?> _waitForImageError(ImageStreamCompleter streamCompleter) {

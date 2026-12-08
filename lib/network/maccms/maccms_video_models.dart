@@ -35,8 +35,16 @@ List<VideoPlayEpisode> _parseMacCmsEpisodeSegment(String rawSegment) {
       final url = normalizeMacCmsMediaUrl(rawUrl);
       if (url == null) continue;
       final index = episodes.length;
-      final name = rawName.isEmpty ? '第${index + 1}集' : rawName;
-      episodes.add(VideoPlayEpisode(name: name, url: url, index: index));
+      final hasExplicit = rawName.isNotEmpty;
+      final name = hasExplicit ? rawName : '第${index + 1}集';
+      episodes.add(
+        VideoPlayEpisode(
+          name: name,
+          url: url,
+          index: index,
+          hasExplicitName: hasExplicit,
+        ),
+      );
       continue;
     }
 
@@ -46,7 +54,12 @@ List<VideoPlayEpisode> _parseMacCmsEpisodeSegment(String rawSegment) {
       if (url == null) continue;
       final index = episodes.length;
       episodes.add(
-        VideoPlayEpisode(name: '第${index + 1}集', url: url, index: index),
+        VideoPlayEpisode(
+          name: '第${index + 1}集',
+          url: url,
+          index: index,
+          hasExplicitName: false,
+        ),
       );
     }
   }
