@@ -38,3 +38,6 @@ clone/
 
 # Local Git worktrees
 .worktrees/
+
+# Local docs (keep local only)
+docs/
