@@ -86,18 +86,20 @@ class DiskImageCache {
   int _writesSincePrune = 0;
   Future<int>? _pruneInFlight;
 
-  Future<void> delete(String cacheKey) async {
+  /// Best-effort deletion; returns whether a cached file was removed.
+  Future<bool> delete(String cacheKey) async {
     final clean = cacheKey.trim();
-    if (clean.isEmpty) return;
+    if (clean.isEmpty) return false;
     try {
       final dir = await _resolveDir();
-      if (dir == null) return;
+      if (dir == null) return false;
       final file = _fileForKey(dir, clean);
-      if (await file.exists()) {
-        await file.delete();
-      }
+      if (!await file.exists()) return false;
+      await file.delete();
+      return true;
     } catch (_) {
       // Cache deletes are best-effort; never fail retries on filesystem errors.
+      return false;
     }
   }
 

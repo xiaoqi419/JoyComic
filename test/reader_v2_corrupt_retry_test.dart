@@ -25,6 +25,55 @@ final Uint8List _valid1x1Png = Uint8List.fromList(<int>[
 ]);
 
 void main() {
+  testWidgets('reopening a page refetches a corrupt disk cache automatically', (
+    tester,
+  ) async {
+    final cacheDir = Directory.systemTemp.createTempSync('joycomic-reopen-');
+    final cache = DiskImageCache.instance;
+    cache.setDirectoryForTesting(cacheDir);
+    addTearDown(() {
+      cache.setDirectoryForTesting(null);
+      cacheDir.deleteSync(recursive: true);
+    });
+
+    const page = ReaderV2Page(
+      index: 0,
+      url: 'https://cdn.example/reopen.png',
+      cacheKey: 'reopen-corrupt-cache',
+    );
+    final session = ReaderV2Session(traceId: 'reopen-corrupt-cache');
+    final scheduler = ReaderV2Scheduler(session: session);
+    addTearDown(scheduler.dispose);
+    var downloads = 0;
+    final loader = ReaderV2PageLoader(
+      candidateFetcher: (_, _, _) async {
+        downloads++;
+        return _valid1x1Png;
+      },
+    );
+    final provider = ReaderV2ImageProvider(
+      page: page,
+      session: session,
+      scheduler: scheduler,
+      priority: ReaderV2Priority.visible,
+      bytesLoader: loader.load,
+    );
+
+    await tester.runAsync(() async {
+      // Keep the PNG signature but truncate the file before its pixels.
+      await cache.write(page.cacheKey, _valid1x1Png.sublist(0, 8));
+      final stream = provider.loadImage(
+        provider,
+        PaintingBinding.instance.instantiateImageCodecWithSize,
+      );
+      final image = await _waitForImageSuccess(stream);
+      image.dispose();
+    });
+
+    expect(session.events.any((event) => event.stage == 'disk-cache-hit'), true);
+    expect(downloads, 1);
+  });
+
   testWidgets('corrupt image decode failure evicts memory cache so retry re-fetches valid image (B-04)', (
     tester,
   ) async {

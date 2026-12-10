@@ -3,7 +3,7 @@ description: "Joy Comic - 哔咔 & 禁漫双源 iOS 漫画阅读器。"
 publish_to: "none"
 
 # iOS: build-name -> CFBundleShortVersionString, build-number -> CFBundleVersion
-version: 2.0.0+4
+version: 2.0.1+5
 
 environment:
   sdk: ">=3.10.0 <4.0.0"

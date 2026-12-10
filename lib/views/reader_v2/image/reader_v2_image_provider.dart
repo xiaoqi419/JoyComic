@@ -167,19 +167,22 @@ final class ReaderV2PageLoader {
     });
   }
 
-  static Future<bool> recordDecodeFailureForKey(String cacheKey) async {
-    var recorded = false;
+  static Future<({bool candidateFailed, bool cacheEvicted})>
+  recordDecodeFailureForKey(String cacheKey) async {
+    var candidateFailed = false;
+    var memoryEvicted = false;
     _activeLoaders.removeWhere((ref) {
       final loader = ref.target;
       if (loader == null) return true;
-      if (loader.recordDecodeFailure(cacheKey)) {
-        recorded = true;
-      }
-      loader.evictMemory(cacheKey);
+      if (loader._bytesCache.containsKey(cacheKey)) memoryEvicted = true;
+      if (loader.recordDecodeFailure(cacheKey)) candidateFailed = true;
       return false;
     });
-    await DiskImageCache.instance.delete(cacheKey);
-    return recorded;
+    final diskEvicted = await DiskImageCache.instance.delete(cacheKey);
+    return (
+      candidateFailed: candidateFailed,
+      cacheEvicted: memoryEvicted || diskEvicted,
+    );
   }
 
   static Future<void> evictCache(String cacheKey) async {
@@ -512,8 +515,9 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
   }
 
   Future<ui.Codec> _loadCodec(ImageDecoderCallback decode) async {
-    final maxAttempts = (page.fallbackUrls.length + 1).clamp(1, 4);
-    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+    var remainingCandidates = (page.fallbackUrls.length + 1).clamp(1, 4);
+    var retriedCache = false;
+    while (true) {
       ReaderV2PageLoader.beginDecodeForKey(page.cacheKey);
       try {
         final bytes = await scheduler.schedule<Uint8List>(
@@ -545,18 +549,24 @@ final class ReaderV2ImageProvider extends ImageProvider<ReaderV2ImageProvider> {
           rethrow;
         } catch (_) {
           if (session.isCancelled) rethrow;
-          final recorded = await ReaderV2PageLoader.recordDecodeFailureForKey(
+          final failure = await ReaderV2PageLoader.recordDecodeFailureForKey(
             page.cacheKey,
           );
-          if (!recorded || attempt + 1 >= maxAttempts) {
-            rethrow;
+          if (failure.candidateFailed) {
+            if (--remainingCandidates > 0) continue;
+          } else if (failure.cacheEvicted &&
+              !retriedCache &&
+              const ['http', 'https'].contains(Uri.tryParse(page.url)?.scheme)) {
+            // Bad cached bytes do not use up a network candidate.
+            retriedCache = true;
+            continue;
           }
+          rethrow;
         }
       } finally {
         ReaderV2PageLoader.endDecodeForKey(page.cacheKey);
       }
     }
-    throw StateError('image decode exhausted all candidates');
   }
 }
 
