@@ -12,23 +12,21 @@ import 'package:joycomic/views/reader/utils/source_aware_image.dart';
 
 void main() {
   test(
-    'detail source orders synopsis before recent chapters and inline actions',
+    'detail source orders inline actions, synopsis, chapters and comments',
     () {
       final source = File(
         'lib/views/detail/detail_page.dart',
       ).readAsStringSync();
-      expect(
-        source.indexOf('SynopsisBlock('),
-        lessThan(source.indexOf('RecentChapterStrip(')),
-      );
-      expect(
-        source.indexOf('RecentChapterStrip('),
-        lessThan(source.indexOf('DetailActions(')),
-      );
-      expect(source, contains('CommentPreview('));
+      final actions = source.indexOf('DetailActions(');
+      final synopsis = source.indexOf('SynopsisBlock(');
+      final chapters = source.indexOf('_DetailChapterGrid(');
+      expect(actions, isNonNegative);
+      expect(synopsis, greaterThan(actions));
+      expect(chapters, greaterThan(synopsis));
+      expect(source.indexOf('CommentPreview('), greaterThan(chapters));
       expect(source, isNot(contains('DetailTabBar')));
       expect(source, isNot(contains('StickyActionBar')));
-      expect(source, isNot(contains('onShare:')));
+      expect(source, contains('onShare: () => _share('));
       expect(source, contains('onMore: ready ?'));
     },
   );

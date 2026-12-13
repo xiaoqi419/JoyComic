@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -146,7 +147,7 @@ class _ReaderV2Content extends StatelessWidget {
           );
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: context.semanticColors.readerCanvas,
       body: Stack(
         key: const ValueKey<String>('reader-v2-stack'),
         fit: StackFit.expand,
@@ -189,8 +190,14 @@ class _ReaderV2Content extends StatelessWidget {
               child: SafeArea(
                 child: IconButton(
                   tooltip: '返回',
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  icon: Icon(
+                    Icons.arrow_back,
+                    color: context.semanticColors.readerControlForeground,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: context.semanticColors.readerCanvas
+                        .withValues(alpha: 0.54),
+                  ),
                   onPressed: () {
                     reader.stopPageTurn();
                     context.pop();
@@ -257,25 +264,36 @@ class _ReaderV2Loading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: Colors.black,
+      color: context.semanticColors.readerCanvas,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox.square(
+            SizedBox.square(
               dimension: 32,
               child: CircularProgressIndicator(
                 strokeWidth: 3,
-                color: Colors.white70,
+                color: context.semanticColors.readerControlForeground
+                    .withValues(alpha: 0.7),
               ),
             ),
             const SizedBox(height: 16),
-            const Text('正在加载章节图片…', style: TextStyle(color: Colors.white70)),
+            Text(
+              '正在加载章节图片…',
+              style: TextStyle(
+                color: context.semanticColors.readerControlForeground
+                    .withValues(alpha: 0.7),
+              ),
+            ),
             if (traceId != null) ...[
               const SizedBox(height: 8),
               Text(
                 'trace=$traceId',
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
+                style: TextStyle(
+                  color: context.semanticColors.readerControlForeground
+                      .withValues(alpha: 0.38),
+                  fontSize: 11,
+                ),
               ),
             ],
             const SizedBox(height: 12),

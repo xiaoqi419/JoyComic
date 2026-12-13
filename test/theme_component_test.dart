@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:joycomic/theme/app_theme.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:joycomic/theme/widgets/pill_badge.dart';
 import 'package:joycomic/views/auth/login_page.dart';
 import 'package:joycomic/views/home/widgets/home_tool_bar.dart';
@@ -55,7 +56,8 @@ void main() {
     final decoration = container.decoration as BoxDecoration;
     expect(decoration.gradient, isNull);
     expect(decoration.boxShadow, anyOf(isNull, isEmpty));
-    expect(decoration.color, theme.colorScheme.primaryContainer);
+    final context = tester.element(find.byType(HomeToolBar));
+    expect(decoration.color, context.semanticColors.surfaceMuted);
 
     final icon = tester.widget<Icon>(find.byIcon(Icons.new_releases_outlined));
     expect(icon.color, theme.colorScheme.primary);

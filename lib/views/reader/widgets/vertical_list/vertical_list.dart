@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../providers/list_state_provider.dart';
@@ -247,7 +248,7 @@ class _VerticalListState extends State<VerticalList> {
       openOrCloseToolbar: context.reader.openOrCloseToolbar,
       jumpOffset: context.reader.pageTurnForVertical,
       child: ColoredBox(
-        color: Colors.black,
+        color: context.semanticColors.readerCanvas,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final viewportSize = resolveVerticalReaderViewportSize(
@@ -291,15 +292,16 @@ class _VerticalListState extends State<VerticalList> {
                 addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
                   if (index == pageCount) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 32),
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 32),
                       child: Text(
                         '本章完',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white54,
+                          color: context.semanticColors.readerControlForeground
+                              .withValues(alpha: 0.54),
                         ),
                       ),
                     );

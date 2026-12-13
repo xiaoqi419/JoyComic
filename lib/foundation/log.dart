@@ -79,7 +79,7 @@ class Log {
   Log._();
 
   static Logger _logger = Logger();
-  static late String _logsPath;
+  static String? _logsPath;
   static const int _maxVideoDiagnosticEntries = 80;
   static final List<JoyLogEntry> _videoDiagnostics = <JoyLogEntry>[];
 
@@ -112,13 +112,13 @@ class Log {
   /// 在应用启动时初始化。
   static Future<void> initialize() async {
     try {
-      _logsPath = p.join(
+      final logsPath = p.join(
         (await getApplicationCacheDirectory()).path,
         'joycomic_logs',
       );
 
       final outputs = <LogOutput>[
-        AdvancedFileOutput(path: _logsPath, maxRotatedFilesCount: 3),
+        AdvancedFileOutput(path: logsPath, maxRotatedFilesCount: 3),
       ];
 
       if (kDebugMode) {
@@ -131,6 +131,7 @@ class Log {
         level: kReleaseMode ? Level.info : Level.all,
         output: MultiOutput(outputs),
       );
+      _logsPath = logsPath;
     } catch (e, st) {
       _logger.e('Log init failed', error: e, stackTrace: st);
     }
@@ -138,9 +139,11 @@ class Log {
 
   /// 读取全部已持久化的日志。
   static Future<List<JoyLogEntry>> getLogs() async {
+    final logsPath = _logsPath;
+    if (logsPath == null) return List<JoyLogEntry>.unmodifiable(_videoDiagnostics);
     try {
       final persisted = <JoyLogEntry>[];
-      final path = p.join(_logsPath, 'latest.log');
+      final path = p.join(logsPath, 'latest.log');
       final file = File(path);
       if (await file.exists()) {
         final content = await file.readAsString();
@@ -279,8 +282,10 @@ class Log {
   /// 清除所有日志。
   static Future<void> clear() async {
     _videoDiagnostics.clear();
+    final logsPath = _logsPath;
+    if (logsPath == null) return;
     await _logger.close();
-    final dir = Directory(_logsPath);
+    final dir = Directory(logsPath);
     if (await dir.exists()) {
       await dir.delete(recursive: true);
     }

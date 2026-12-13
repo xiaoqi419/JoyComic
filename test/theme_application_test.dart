@@ -67,13 +67,13 @@ void main() {
         tester,
         theme: AppTheme.light(),
         page: const SettingsPage(),
-        text: '源管理',
+        text: '源管理与测速',
       );
       final dark = await _renderPage(
         tester,
         theme: AppTheme.dark(),
         page: const SettingsPage(),
-        text: '源管理',
+        text: '源管理与测速',
       );
 
       expect(light.background, isNot(dark.background));

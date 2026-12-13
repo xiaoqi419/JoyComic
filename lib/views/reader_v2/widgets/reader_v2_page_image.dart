@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/rendering.dart' show RenderBox, RenderImage;
 
 import '../core/reader_v2_scheduler.dart';
@@ -190,7 +191,7 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage>
           width: width,
           height: height,
           child: ColoredBox(
-            color: Colors.black,
+            color: context.semanticColors.readerCanvas,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -207,12 +208,15 @@ final class _ReaderV2PageImageState extends State<ReaderV2PageImage>
                     excludeFromSemantics: true,
                     frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
                       if (frame == null) {
-                        return const Center(
+                        return Center(
                           child: SizedBox.square(
                             dimension: 28,
                             child: CircularProgressIndicator(
                               strokeWidth: 3,
-                              color: Colors.white54,
+                              color: context
+                                  .semanticColors
+                                  .readerControlForeground
+                                  .withValues(alpha: 0.54),
                             ),
                           ),
                         );

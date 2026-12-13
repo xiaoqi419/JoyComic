@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../../foundation/reader_config.dart';
@@ -244,7 +245,7 @@ class _ReaderV2VerticalState extends State<ReaderV2Vertical> {
             scaleEnabled: true,
             onInteractionEnd: (_) => _syncZoomState(),
             child: ColoredBox(
-              color: Colors.black,
+              color: context.semanticColors.readerCanvas,
               child: Align(
                 alignment: Alignment.topCenter,
                 child: SizedBox(
@@ -261,12 +262,17 @@ class _ReaderV2VerticalState extends State<ReaderV2Vertical> {
                     itemCount: pages.length + 1,
                     itemBuilder: (context, index) {
                       if (index == pages.length) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 32),
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
                           child: Text(
                             '本章完',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white54),
+                            style: TextStyle(
+                              color: context
+                                  .semanticColors
+                                  .readerControlForeground
+                                  .withValues(alpha: 0.54),
+                            ),
                           ),
                         );
                       }

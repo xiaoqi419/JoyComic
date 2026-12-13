@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:joycomic/comic_source/comic_source.dart';
 import 'package:joycomic/database/joy_database.dart';
+import 'package:joycomic/foundation/app_data.dart';
 import 'package:joycomic/foundation/reader_config.dart';
 import 'package:joycomic/network/base_comic.dart';
 import 'package:joycomic/network/jm/jm_image.dart';
@@ -93,58 +94,67 @@ void main() {
     expect(keyA, 'cover|jm|/media/albums/12345_3x4.jpg');
   });
 
-  testWidgets('HomePage renders fast source immediately while slow source is still loading', (
-    tester,
-  ) async {
-    final slowCompleter = Completer<Res<List<SourceContentSection>>>();
+  testWidgets(
+    'HomePage renders fast source immediately while slow source is still loading',
+    (tester) async {
+      final slowCompleter = Completer<Res<List<SourceContentSection>>>();
+      final previousSource = AppData.instance.homeDefaultSource;
+      await AppData.instance.setHomeDefaultSource('all');
+      addTearDown(() => AppData.instance.setHomeDefaultSource(previousSource));
 
-    ComicSource.sources.addAll(<ComicSource>[
-      ComicSource.named(
-        key: 'fast_src',
-        name: 'FastSource',
-        filePath: '',
-        loadHomeSections: () async => Res(<SourceContentSection>[
+      ComicSource.sources.addAll(<ComicSource>[
+        ComicSource.named(
+          key: 'fast_src',
+          name: 'FastSource',
+          filePath: '',
+          loadHomeSections: () async => Res(<SourceContentSection>[
+            SourceContentSection(
+              key: 'rec',
+              title: 'Fast Picks',
+              comics: const <BaseComic>[_TestComic('c1', 'Fast Comic Visible')],
+            ),
+          ]),
+        ),
+        ComicSource.named(
+          key: 'slow_src',
+          name: 'SlowSource',
+          filePath: '',
+          loadHomeSections: () => slowCompleter.future,
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light(), home: const HomePage()),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Fast source already paints without waiting for slowCompleter.
+      expect(find.text('Fast Comic Visible'), findsOneWidget);
+
+      slowCompleter.complete(
+        Res(<SourceContentSection>[
           SourceContentSection(
-            key: 'rec',
-            title: 'Fast Picks',
-            comics: const <BaseComic>[_TestComic('c1', 'Fast Comic Visible')],
+            key: 'slow',
+            title: 'Slow Picks',
+            comics: const <BaseComic>[_TestComic('c2', 'Slow Comic Arrived')],
           ),
         ]),
-      ),
-      ComicSource.named(
-        key: 'slow_src',
-        name: 'SlowSource',
-        filePath: '',
-        loadHomeSections: () => slowCompleter.future,
-      ),
-    ]);
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
 
-    await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light(), home: const HomePage()),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-
-    // Fast source already paints without waiting for slowCompleter.
-    expect(find.text('Fast Comic Visible'), findsOneWidget);
-
-    slowCompleter.complete(
-      Res(<SourceContentSection>[
-        SourceContentSection(
-          key: 'slow',
-          title: 'Slow Picks',
-          comics: const <BaseComic>[_TestComic('c2', 'Slow Comic Arrived')],
-        ),
-      ]),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump();
-
-    expect(find.text('Slow Comic Arrived'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 10));
-  });
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Slow Comic Arrived'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 10));
+    },
+  );
 
   testWidgets('MainScaffold lazy-mounts off-screen tabs until visited', (
     tester,

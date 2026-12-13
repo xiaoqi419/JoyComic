@@ -569,12 +569,27 @@ class _CategoryGridItem extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            category.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: AppTypography.cardTitle(context),
+          Flexible(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (category.parentKey?.isNotEmpty ?? false)
+                  Icon(
+                    Icons.subdirectory_arrow_right,
+                    size: 16,
+                    color: context.secondaryTextColor,
+                  ),
+                Flexible(
+                  child: Text(
+                    category.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.cardTitle(context),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

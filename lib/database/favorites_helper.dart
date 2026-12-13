@@ -68,16 +68,17 @@ class FavoriteNotifier extends ChangeNotifier {
   }
 
   void loadFromDb([Database? database]) {
-    _favoritedIds.clear();
     final rows = (database ?? JoyDatabase.instance.core).select(
       'SELECT source_key, comic_id FROM favorites',
     );
+    _favoritedIds.clear();
     for (final row in rows) {
       _favoritedIds.add((
         row['source_key'] as String,
         row['comic_id'] as String,
       ));
     }
+    _broadcastChange();
   }
 
   bool isFavorited(String sourceKey, String comicId) {

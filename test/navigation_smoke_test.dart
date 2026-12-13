@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:joycomic/comic_source/comic_source.dart';
 import 'package:joycomic/database/joy_database.dart';
-import 'package:joycomic/foundation/reader_config.dart';
+import 'package:joycomic/foundation/app_data.dart';
 import 'package:joycomic/main.dart' show appRouter;
 import 'package:joycomic/views/common/utils/source_login_guard.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,7 +27,7 @@ void main() {
           (_) async => appDirectory.path,
         );
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    ReaderConf.instance.inject(await SharedPreferences.getInstance());
+    await AppData.instance.init();
     await JoyDatabase.instance.initialize();
   });
 
@@ -61,8 +61,9 @@ void main() {
     const routes = <String, _RouteExpectation>{
       '排行榜': _RouteExpectation('/ranking', '排行榜'),
       '影视': _RouteExpectation('/video', '影视'),
+      '精品': _RouteExpectation('/premium', '禁漫去碼&全彩化'),
       '以图搜图': _RouteExpectation('/image-search', '以图搜图'),
-      '收藏库': _RouteExpectation('/favorites', '收藏'),
+      '收藏库': _RouteExpectation('/favorites', '我的收藏'),
       '下载': _RouteExpectation('/download', '下载'),
     };
     for (final entry in routes.entries) {
@@ -71,8 +72,9 @@ void main() {
     }
 
     await _goHome(tester);
-    await _pumpUntilHitTestable(tester, find.byIcon(Icons.search).first);
-    await tester.tap(find.byIcon(Icons.search).hitTestable().first);
+    final search = find.byKey(const Key('main-split-search-button'));
+    await _pumpUntilHitTestable(tester, search);
+    await tester.tap(search);
     await _expectCurrentRoute(
       tester,
       const _RouteExpectation('/search', '搜索历史'),
@@ -98,25 +100,31 @@ void main() {
     await _pumpRouter(tester);
 
     const mineRoutes = <String, _RouteExpectation>{
-      '历史记录': _RouteExpectation('/history', '暂无阅读历史'),
-      '下载管理': _RouteExpectation('/download', '下载'),
-      '我的收藏': _RouteExpectation('/favorites', '收藏'),
-      '源管理 / 登录': _RouteExpectation('/login', '登录'),
-      '阅读设置': _RouteExpectation('/settings/reader', '阅读设置'),
+      '账号与登录管理': _RouteExpectation('/accounts', '账号与登录中心'),
+      '阅读历史': _RouteExpectation('/history', '暂无阅读历史'),
+      '离线下载': _RouteExpectation('/download', '下载'),
+      '我的收藏': _RouteExpectation('/favorites', '我的收藏'),
+      '单图收藏': _RouteExpectation('/image-favorites', '单图收藏'),
+      '影视中心': _RouteExpectation('/video', '影视'),
+      '源管理与测速': _RouteExpectation('/settings/sources', '一键测速'),
       '应用设置': _RouteExpectation('/settings', '设置'),
       '关于': _RouteExpectation('/about', '关于 Joy Comic'),
     };
     for (final entry in mineRoutes.entries) {
       await _goHome(tester);
-      await _pumpUntilHitTestable(tester, find.text('我的'));
-      await tester.tap(find.text('我的').hitTestable());
-      await _pumpUntilHitTestable(tester, find.text('源管理 / 登录'));
+      final mineTab = find.descendant(
+        of: find.byKey(const Key('main-floating-tab-pill')),
+        matching: find.text('我的'),
+      );
+      await _pumpUntilHitTestable(tester, mineTab);
+      await tester.tap(mineTab);
+      await tester.pump();
       await _tapAndExpectRoute(tester, entry.key, entry.value);
     }
 
     const settingsRoutes = <String, _RouteExpectation>{
-      '禁漫': _RouteExpectation('/login', '登录'),
-      '测速选源': _RouteExpectation('/settings/source', '禁漫图床测速'),
+      '源管理与测速': _RouteExpectation('/settings/sources', '一键测速'),
+      '禁漫线路与图床测速': _RouteExpectation('/settings/source', '禁漫图床测速'),
       '阅读设置': _RouteExpectation('/settings/reader', '阅读设置'),
       'WebDAV 同步': _RouteExpectation('/webdav', 'WebDAV 同步'),
       '开源说明': _RouteExpectation('/about', '关于 Joy Comic'),
@@ -327,6 +335,8 @@ Future<void> _pumpRouter(WidgetTester tester) async {
 
 Future<void> _goHome(WidgetTester tester) async {
   appRouter.go('/');
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
   await _expectCurrentRoute(tester, const _RouteExpectation('/', '我的'));
 }
 

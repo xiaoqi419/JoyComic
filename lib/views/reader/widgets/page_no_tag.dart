@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../providers/reader_provider.dart' hide ReaderImage;
 import '../utils/reader_utils.dart';
@@ -28,13 +29,13 @@ class ReaderPageNoTag extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.55),
+            color: context.semanticColors.readerCanvas.withValues(alpha: 0.55),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             '${pageNo + 1} / $pageCount',
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: context.semanticColors.readerControlForeground,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),

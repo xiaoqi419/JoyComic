@@ -68,7 +68,7 @@ class ReadRecordNotifier extends ChangeNotifier {
   /// Monotonically increasing version for successful history mutations.
   int get revision => _revision;
 
-  void _broadcastChange() {
+  void notifyChanged() {
     _revision++;
     notifyListeners();
   }
@@ -111,7 +111,7 @@ class ReadRecordHelper {
         record.updatedAt,
       ],
     );
-    ReadRecordNotifier.instance._broadcastChange();
+    ReadRecordNotifier.instance.notifyChanged();
   }
 
   /// 兼容阅读器现有调用的快捷保存接口。
@@ -180,14 +180,14 @@ class ReadRecordHelper {
       <Object?>[source, comic],
     );
     final deleted = _changes();
-    if (deleted > 0) ReadRecordNotifier.instance._broadcastChange();
+    if (deleted > 0) ReadRecordNotifier.instance.notifyChanged();
     return deleted;
   }
 
   int clear() {
     _db.execute('DELETE FROM read_records');
     final deleted = _changes();
-    if (deleted > 0) ReadRecordNotifier.instance._broadcastChange();
+    if (deleted > 0) ReadRecordNotifier.instance.notifyChanged();
     return deleted;
   }
 

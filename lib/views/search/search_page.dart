@@ -75,7 +75,8 @@ class _SearchPageState extends State<SearchPage> {
   final _focus = FocusNode();
   List<ComicGridItem> _results = const [];
   List<_SearchSourceFailure> _failedSources = const [];
-  final Set<String> _exhaustedSources = <String>{};
+  // 仅记录已返回首页且还有下一页的源，失败重试时保留原页码。
+  final Map<String, int> _nextPages = {};
   bool _loading = false;
   bool _loadingMore = false;
   bool _searched = false;
@@ -84,11 +85,7 @@ class _SearchPageState extends State<SearchPage> {
   String _activeQuery = '';
   int _searchGeneration = 0;
 
-  /// 当前页码（分页用）。
-  int _page = 1;
-
-  /// 是否还有更多结果。
-  bool _hasMore = true;
+  bool get _hasMore => _nextPages.isNotEmpty;
 
   /// 当前选中的搜索源（'all' 表示全部源，否则为具体 sourceKey，默认跟随 widget.sourceKey / 'jm'）。
   late String _selectedSourceKey = widget.sourceKey;
@@ -133,10 +130,8 @@ class _SearchPageState extends State<SearchPage> {
       _error = null;
       _loginSourceKey = null;
       _failedSources = const [];
-      _exhaustedSources.clear();
+      _nextPages.clear();
       _activeQuery = '';
-      _page = 1;
-      _hasMore = false;
       _results = const [];
     });
   }
@@ -361,10 +356,8 @@ class _SearchPageState extends State<SearchPage> {
       _error = null;
       _loginSourceKey = null;
       _failedSources = const [];
-      _exhaustedSources.clear();
+      _nextPages.clear();
       _results = const [];
-      _page = 1;
-      _hasMore = false;
       _activeQuery = normalized;
     });
     final sources = _targetSources;
@@ -379,6 +372,7 @@ class _SearchPageState extends State<SearchPage> {
 
     _saveHistory(normalized);
 
+    var firstPageCount = 0;
     final completed =
         <
           String,
@@ -395,9 +389,7 @@ class _SearchPageState extends State<SearchPage> {
         _querySingleSourceWithTimeout(s, normalized, 1).then((outcome) {
               if (!mounted || generation != _searchGeneration) return;
               completed[s.key] = outcome;
-              if (!outcome.hasMore) {
-                _exhaustedSources.add(outcome.source.key);
-              }
+              if (outcome.hasMore) _nextPages[s.key] = 2;
               final merged = <ComicGridItem>[];
               final failures = <_SearchSourceFailure>[];
               for (final ordered in sources) {
@@ -425,13 +417,12 @@ class _SearchPageState extends State<SearchPage> {
               final stillInitialLoading = !allDone && merged.isEmpty;
               setState(() {
                 _loading = stillInitialLoading;
-                _results = merged;
+                // 慢源返回时只重排各源首页，保留快源已追加的所有分页。
+                _results = [...merged, ..._results.skip(firstPageCount)];
+                firstPageCount = merged.length;
                 _failedSources = failures;
                 _error = errorMsg;
                 _loginSourceKey = loginKey;
-                _hasMore = sources.any(
-                  (src) => !_exhaustedSources.contains(src.key),
-                );
               });
             }),
     ]);
@@ -472,20 +463,19 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore || _activeQuery.isEmpty) return;
     final sources = _targetSources
-        .where((s) => !_exhaustedSources.contains(s.key))
+        .where((s) => _nextPages.containsKey(s.key))
         .toList(growable: false);
     if (sources.isEmpty) {
-      setState(() => _hasMore = false);
+      setState(_nextPages.clear);
       return;
     }
 
     final generation = _searchGeneration;
-    final nextPage = _page + 1;
     setState(() => _loadingMore = true);
 
     final outcomes = await Future.wait([
       for (final s in sources)
-        _querySingleSourceWithTimeout(s, _activeQuery, nextPage),
+        _querySingleSourceWithTimeout(s, _activeQuery, _nextPages[s.key]!),
     ]);
     if (!mounted || generation != _searchGeneration) return;
 
@@ -495,12 +485,9 @@ class _SearchPageState extends State<SearchPage> {
     };
     var anySucceeded = false;
     String? firstError;
-    final succeededToExhaust = <String>{};
-    final failedSources = <String>[];
     for (final outcome in outcomes) {
       if (outcome.failure != null) {
         firstError ??= '${outcome.source.name}：${outcome.failure!.message}';
-        failedSources.add(outcome.source.key);
         continue;
       }
       anySucceeded = true;
@@ -511,8 +498,11 @@ class _SearchPageState extends State<SearchPage> {
           addedForSource++;
         }
       }
+      final key = outcome.source.key;
       if (!outcome.hasMore || addedForSource == 0) {
-        succeededToExhaust.add(outcome.source.key);
+        _nextPages.remove(key);
+      } else {
+        _nextPages[key] = _nextPages[key]! + 1;
       }
     }
 
@@ -526,13 +516,9 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
 
-    _exhaustedSources.addAll(succeededToExhaust);
-    _exhaustedSources.addAll(failedSources);
     setState(() {
       _loadingMore = false;
-      _page = nextPage;
       _results = [..._results, ...more];
-      _hasMore = _targetSources.any((s) => !_exhaustedSources.contains(s.key));
     });
   }
 

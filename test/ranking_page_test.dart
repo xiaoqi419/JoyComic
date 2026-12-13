@@ -9,7 +9,7 @@ import 'package:joycomic/views/home/widgets/home_tool_bar.dart';
 import 'package:joycomic/views/ranking/ranking_page.dart';
 
 void main() {
-  testWidgets('home toolbar exposes one ranking entry and five tools', (
+  testWidgets('home toolbar exposes one ranking entry and five other tools', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -27,7 +27,7 @@ void main() {
       HomeToolBar.defaults(
         tester.element(find.byType(HomeToolBar)),
       ).map((entry) => entry.label).toList(),
-      <String>['排行榜', '影视', '以图搜图', '收藏库', '下载'],
+      <String>['排行榜', '影视', '精品', '以图搜图', '收藏库', '下载'],
     );
   });
 

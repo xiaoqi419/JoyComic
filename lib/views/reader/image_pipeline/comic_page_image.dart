@@ -5,6 +5,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 
@@ -211,7 +212,13 @@ class _ComicPageImageState extends State<ComicPageImage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('图片加载失败', style: TextStyle(color: Colors.white70)),
+              Text(
+                '图片加载失败',
+                style: TextStyle(
+                  color: context.semanticColors.readerControlForeground
+                      .withValues(alpha: 0.7),
+                ),
+              ),
               TextButton(
                 onPressed: () {
                   setState(() => _lastException = null);
@@ -268,7 +275,8 @@ class _ComicPageImageState extends State<ComicPageImage>
           width: 24,
           height: 24,
           child: CircularProgressIndicator(
-            backgroundColor: Colors.white24,
+            backgroundColor: context.semanticColors.readerControlForeground
+                .withValues(alpha: 0.24),
             strokeWidth: 3,
             value:
                 (_loadingProgress != null &&

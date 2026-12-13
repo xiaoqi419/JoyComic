@@ -218,6 +218,8 @@ void main() {
       await tester.pump();
       expect(find.text('before.example'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('WebDAV 同步'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('WebDAV 同步'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('update-webdav')));

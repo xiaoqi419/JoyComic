@@ -32,6 +32,9 @@ class DetailActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final pillRadius = AppRadius.pill(48);
     final scheme = context.colorScheme;
+    final favoriteLabel = favoriteLoading
+        ? (isFavorite ? '取消收藏中…' : '收藏中…')
+        : (isFavorite ? '已收藏' : '收藏');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       child: Row(
@@ -85,9 +88,10 @@ class DetailActions extends StatelessWidget {
             height: 48,
             child: Semantics(
               button: true,
-              label: isFavorite ? '已收藏' : '收藏',
+              label: favoriteLabel,
+              enabled: !favoriteLoading,
               child: Tooltip(
-                message: isFavorite ? '已收藏' : '收藏',
+                message: favoriteLabel,
                 child: Material(
                   key: const ValueKey('detail-favorite-button'),
                   color: isFavorite

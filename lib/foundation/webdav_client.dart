@@ -129,9 +129,16 @@ class WebDavClient {
     required String localPath,
     void Function(int, int)? onProgress,
   }) async {
+    final base = Uri.parse(config.baseUrl);
+    final target = base.resolve(remotePath);
+    if (target.scheme != base.scheme ||
+        target.host != base.host ||
+        target.port != base.port) {
+      return const WebDavResult(error: '备份地址与 WebDAV 服务器不一致');
+    }
     try {
       await _dio.download(
-        remotePath,
+        target.toString(),
         localPath,
         options: Options(headers: {'Authorization': _authHeader}),
         onReceiveProgress: onProgress,

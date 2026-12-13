@@ -6,6 +6,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -183,7 +184,7 @@ class _ReaderContent extends StatelessWidget {
 
     // 列表：Haka 式 ScrollablePositionedList + 按宽高比撑开的 ReaderImage；chrome 叠在上面。
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: context.semanticColors.readerCanvas,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -240,8 +241,14 @@ class _ReaderContent extends StatelessWidget {
               child: SafeArea(
                 child: IconButton(
                   tooltip: '返回',
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  icon: Icon(
+                    Icons.arrow_back,
+                    color: context.semanticColors.readerControlForeground,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: context.semanticColors.readerCanvas
+                        .withValues(alpha: 0.54),
+                  ),
                   onPressed: () {
                     try {
                       context.reader.stopPageTurn();
@@ -322,29 +329,38 @@ class _ReaderLoadingViewState extends State<_ReaderLoadingView> {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: Colors.black,
+      color: context.semanticColors.readerCanvas,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(
+            SizedBox(
               width: 32,
               height: 32,
               child: CircularProgressIndicator(
                 strokeWidth: 3,
-                color: Colors.white70,
+                color: context.semanticColors.readerControlForeground
+                    .withValues(alpha: 0.7),
               ),
             ),
             const SizedBox(height: 16),
             Text(
               widget.message,
-              style: const TextStyle(color: Colors.white70, fontSize: 14),
+              style: TextStyle(
+                color: context.semanticColors.readerControlForeground
+                    .withValues(alpha: 0.7),
+                fontSize: 14,
+              ),
             ),
             if (widget.traceId != null) ...[
               const SizedBox(height: 8),
               Text(
                 'trace=${widget.traceId}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
+                style: TextStyle(
+                  color: context.semanticColors.readerControlForeground
+                      .withValues(alpha: 0.38),
+                  fontSize: 11,
+                ),
               ),
             ],
             if (widget.onOpenLogs != null) ...[

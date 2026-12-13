@@ -11,7 +11,10 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../database/favorites_helper.dart';
+import '../database/image_favorites_helper.dart';
 import '../database/joy_database.dart';
+import '../database/read_record_helper.dart';
 import '../foundation/log.dart';
 import '../foundation/webdav_client.dart';
 
@@ -170,6 +173,20 @@ void importBackupArchive(Database database, Archive archive) {
       // Preserve the archive import error.
     }
     Error.throwWithStackTrace(error, stackTrace);
+  }
+  final restored = archive.files
+      .where((file) => file.isFile)
+      .map((file) => file.name)
+      .toSet();
+  if (restored.contains('favorites.json') ||
+      restored.contains('favorite_folders.json')) {
+    FavoriteNotifier.instance.loadFromDb(database);
+  }
+  if (restored.contains('image_favorites.json')) {
+    ImageFavoriteNotifier.instance.notifyChanged();
+  }
+  if (restored.contains('read_records.json')) {
+    ReadRecordNotifier.instance.notifyChanged();
   }
 }
 
@@ -354,6 +371,28 @@ int? _nullableBoolIntValue(Map<String, Object?> row, String key) {
   return null;
 }
 
+// 目录返回顺序由服务器决定。只比较本应用生成的有效日期。
+String? _latestBackup(Iterable<String> hrefs) {
+  final pattern = RegExp(r'^backup_(\d{4}-\d{2}-\d{2})\.zip$');
+  String? latest;
+  DateTime? latestDate;
+  for (final href in hrefs) {
+    final uri = Uri.tryParse(href);
+    if (uri == null || uri.pathSegments.isEmpty) continue;
+    final stamp = pattern.firstMatch(uri.pathSegments.last)?.group(1);
+    if (stamp == null) continue;
+    final date = DateTime.tryParse('${stamp}T00:00:00Z');
+    if (date == null || !date.toIso8601String().startsWith(stamp)) continue;
+    if (latestDate == null || date.isAfter(latestDate)) {
+      latestDate = date;
+      latest = uri.path == uri.pathSegments.last
+          ? 'joycomic_backups/$href'
+          : href;
+    }
+  }
+  return latest;
+}
+
 /// WebDAV 同步服务。
 class WebDavSync {
   WebDavSync(this.client);
@@ -413,12 +452,8 @@ class WebDavSync {
       final listResult = await client.listDirectory('joycomic_backups');
       if (!listResult.isSuccess) return listResult.error;
 
-      // 找最新的 zip
-      final zips = (listResult.data ?? [])
-          .where((h) => h.endsWith('.zip'))
-          .toList();
-      if (zips.isEmpty) return '没有找到备份文件';
-      final latest = zips.last;
+      final latest = _latestBackup(listResult.data ?? const []);
+      if (latest == null) return '没有找到备份文件';
 
       onProgress?.call('正在下载备份...', 0.2);
 

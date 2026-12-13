@@ -209,11 +209,11 @@ class _LogViewerPageState extends State<LogViewerPage> {
                 key: const Key('log-export-txt-button'),
                 onPressed: _exporting || filtered.isEmpty ? null : _exportLogs,
                 icon: _exporting
-                    ? const SizedBox.square(
+                    ? SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: context.colorScheme.onPrimary,
                         ),
                       )
                     : const Icon(Icons.ios_share_rounded),

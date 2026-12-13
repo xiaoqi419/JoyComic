@@ -48,7 +48,12 @@ void main() {
       ],
     );
 
-    expect(candidates, hasLength(5));
+    final hosts = candidates.map((url) => Uri.parse(url).host);
+    expect(hosts, unorderedEquals({
+      'cdn-msp3.jmapiproxy1.cc',
+      'cdn-msp.jmapiproxy3.cc',
+      for (final base in jmImageFallbackBases) Uri.parse(base).host,
+    }));
     expect(candidates.first, contains('cdn-msp3.jmapiproxy1.cc'));
     expect(
       candidates.any((url) => url.contains('cdn-msp.jmapiproxy3.cc')),

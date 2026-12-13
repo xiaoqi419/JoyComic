@@ -160,7 +160,7 @@ void main() {
       );
 
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('收藏中…'), findsOneWidget);
+      expect(find.byTooltip('收藏中…'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('detail-favorite-button')));
       await tester.pump();
       expect(taps, 0);

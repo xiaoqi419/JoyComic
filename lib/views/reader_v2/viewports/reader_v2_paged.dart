@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../../foundation/reader_config.dart';
 import '../../reader/providers/reader_provider.dart' hide ReaderImage;
@@ -132,7 +133,7 @@ class _ReaderV2PagedState extends State<ReaderV2Paged> {
       onDoubleTapDown: (details) => _doubleTapDown = details,
       onDoubleTap: _handleDoubleTap,
       child: ColoredBox(
-        color: Colors.black,
+        color: context.semanticColors.readerCanvas,
         child: PageView.builder(
           controller: widget.reader.pageController,
           physics: _isZoomed ? const NeverScrollableScrollPhysics() : null,

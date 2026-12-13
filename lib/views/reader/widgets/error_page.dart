@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../foundation/log_export.dart';
-import '../utils/reader_utils.dart';
 
 /// 通用错误+重试页（阅读器章节加载失败、网络异常等场景）。
 ///
@@ -31,7 +31,6 @@ class ErrorPage extends StatefulWidget {
 }
 
 class _ErrorPageState extends State<ErrorPage> {
-  static const Color _onDark = Color(0xFFECECEC);
   bool _exporting = false;
 
   Future<void> _exportTxt() async {
@@ -60,8 +59,9 @@ class _ErrorPageState extends State<ErrorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final onDark = context.semanticColors.readerControlForeground;
     return ColoredBox(
-      color: const Color(0xFF000000),
+      color: context.semanticColors.readerCanvas,
       child: SafeArea(
         child: Stack(
           children: [
@@ -70,7 +70,7 @@ class _ErrorPageState extends State<ErrorPage> {
                 alignment: Alignment.topLeft,
                 child: IconButton(
                   tooltip: '返回',
-                  color: _onDark,
+                  color: onDark,
                   onPressed: () => context.pop(),
                   icon: const Icon(Icons.arrow_back_rounded),
                 ),
@@ -81,11 +81,7 @@ class _ErrorPageState extends State<ErrorPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.error_outline_rounded,
-                      size: 48,
-                      color: _onDark,
-                    ),
+                    Icon(Icons.error_outline_rounded, size: 48, color: onDark),
                     const SizedBox(height: 12),
                     Text(
                       widget.errorMessage,
@@ -93,7 +89,7 @@ class _ErrorPageState extends State<ErrorPage> {
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
                       style: context.textTheme.bodyMedium?.copyWith(
-                        color: _onDark,
+                        color: onDark,
                       ),
                     ),
                     if (widget.traceId != null &&
@@ -102,7 +98,7 @@ class _ErrorPageState extends State<ErrorPage> {
                       SelectableText(
                         'trace ${widget.traceId}',
                         style: context.textTheme.bodySmall?.copyWith(
-                          color: _onDark.withValues(alpha: 0.72),
+                          color: onDark.withValues(alpha: 0.72),
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -115,8 +111,8 @@ class _ErrorPageState extends State<ErrorPage> {
                       children: [
                         FilledButton.tonal(
                           style: FilledButton.styleFrom(
-                            foregroundColor: _onDark,
-                            backgroundColor: const Color(0x33FFFFFF),
+                            foregroundColor: onDark,
+                            backgroundColor: onDark.withValues(alpha: 0.2),
                           ),
                           onPressed: widget.onRetry,
                           child: const Text('重新加载'),
@@ -124,16 +120,18 @@ class _ErrorPageState extends State<ErrorPage> {
                         if (widget.canPop && context.canPop())
                           OutlinedButton(
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: _onDark,
-                              side: const BorderSide(color: Color(0x66FFFFFF)),
+                              foregroundColor: onDark,
+                              side: BorderSide(
+                                color: onDark.withValues(alpha: 0.4),
+                              ),
                             ),
                             onPressed: () => context.pop(),
                             child: const Text('返回'),
                           ),
                         FilledButton.tonalIcon(
                           style: FilledButton.styleFrom(
-                            foregroundColor: _onDark,
-                            backgroundColor: const Color(0x33FFFFFF),
+                            foregroundColor: onDark,
+                            backgroundColor: onDark.withValues(alpha: 0.2),
                           ),
                           onPressed: () {
                             if (widget.onOpenLogs != null) {
@@ -149,8 +147,9 @@ class _ErrorPageState extends State<ErrorPage> {
                         ),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            foregroundColor: const Color(0xFF111111),
-                            backgroundColor: _onDark,
+                            foregroundColor:
+                                context.semanticColors.readerCanvas,
+                            backgroundColor: onDark,
                           ),
                           onPressed: _exporting ? null : _exportTxt,
                           icon: _exporting

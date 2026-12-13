@@ -74,7 +74,7 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: CategoryPage()));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, 500));
+    await tester.drag(find.byType(GridView), const Offset(0, 500));
     await tester.pumpAndSettle();
 
     expect(jmLoads, 2);
@@ -216,9 +216,9 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: CategoryPage()));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, -700));
+    await tester.drag(find.byType(GridView), const Offset(0, -700));
     await tester.pumpAndSettle();
-    final jmList = tester.widget<ListView>(find.byType(ListView));
+    final jmList = tester.widget<GridView>(find.byType(GridView));
     final offset = jmList.controller!.offset;
     expect(offset, greaterThan(0));
 
@@ -227,7 +227,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('category-source-tab-jm')));
     await tester.pumpAndSettle();
 
-    final restored = tester.widget<ListView>(find.byType(ListView));
+    final restored = tester.widget<GridView>(find.byType(GridView));
     expect(restored.controller!.offset, offset);
   });
 

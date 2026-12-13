@@ -41,7 +41,9 @@ void main() {
     final errorPage = File(
       'lib/views/reader/widgets/error_page.dart',
     ).readAsStringSync();
-    final reader = File('lib/views/reader/reader.dart').readAsStringSync();
+    final reader = File(
+      'lib/views/reader_v2/reader_v2.dart',
+    ).readAsStringSync();
     final exportHelper = File(
       'lib/foundation/log_export.dart',
     ).readAsStringSync();
@@ -50,7 +52,8 @@ void main() {
     expect(viewer, contains('一键导出为 TXT'));
     expect(exportHelper, contains('exportJoyComicLogsTxt'));
     expect(errorPage, contains('导出 TXT'));
-    expect(reader, contains('导出 TXT'));
+    expect(reader, contains('ReaderLoadState.error => ErrorPage('));
+    expect(errorPage, contains('await exportJoyComicLogsTxt('));
   });
 
   test('bounded diagnostics retain only the newest entries', () {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:provider/provider.dart';
 
 import '../../reader_v2/reader_v2_runtime.dart';
@@ -78,9 +79,9 @@ class _ReaderImageState extends State<ReaderImage> {
         : logicalAnchor;
 
     if (!runtime.shouldLoad(safeIndex, anchor)) {
-      return const SizedBox(
+      return SizedBox(
         height: 300,
-        child: ColoredBox(color: Colors.black),
+        child: ColoredBox(color: context.semanticColors.readerCanvas),
       );
     }
 

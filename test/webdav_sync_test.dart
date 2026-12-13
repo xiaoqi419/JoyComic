@@ -1,12 +1,59 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:joycomic/database/favorites_helper.dart';
+import 'package:joycomic/database/image_favorites_helper.dart';
 import 'package:joycomic/database/joy_database.dart';
+import 'package:joycomic/database/read_record_helper.dart';
+import 'package:joycomic/foundation/webdav_client.dart';
 import 'package:joycomic/foundation/webdav_sync.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
+  test(
+    'restore selects the newest valid backup regardless of listing order',
+    () async {
+      final client = _ListingClient();
+      await WebDavSync(client).restore();
+      expect(client.requested, 'joycomic_backups/backup_2026-12-13.zip');
+    },
+  );
+
+  test(
+    'downloads resolve DAV hrefs against the configured subdirectory once',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final origin = 'http://127.0.0.1:${server.port}';
+      const path = '/dav/user/joycomic_backups/backup_2026-12-13.zip';
+      final paths = <String>[];
+      server.listen((request) {
+        paths.add(request.uri.path);
+        request.response.write('data');
+        request.response.close();
+      });
+      final client = WebDavClient(
+        WebDavConfig(url: '$origin/dav/user/', username: '', password: ''),
+      );
+      final dir = await Directory.systemTemp.createTemp('joy-dav-');
+      addTearDown(() => dir.delete(recursive: true));
+      for (final href in [
+        path,
+        '$origin$path',
+        'joycomic_backups/backup_2026-12-13.zip',
+      ]) {
+        final result = await client.downloadFile(
+          remotePath: href,
+          localPath: '${dir.path}/test.zip',
+        );
+        expect(result.error, isNull);
+      }
+      expect(paths, [path, path, path]);
+    },
+  );
+
   group('WebDAV database archive', () {
     test('round-trips every field in the current core schema', () {
       final source = sqlite3.openInMemory();
@@ -102,7 +149,18 @@ void main() {
       );
 
       final archive = exportBackupArchive(source);
+      FavoriteNotifier.instance.loadFromDb(target);
+      final revision = FavoriteNotifier.instance.revision;
+      final images = ImageFavoriteNotifier.instance.revision;
+      final history = ReadRecordNotifier.instance.revision;
       importBackupArchive(target, archive);
+      expect(
+        FavoriteNotifier.instance.isFavorited('picacg', 'favorite-2'),
+        isTrue,
+      );
+      expect(FavoriteNotifier.instance.revision, revision + 1);
+      expect(ImageFavoriteNotifier.instance.revision, images + 1);
+      expect(ReadRecordNotifier.instance.revision, history + 1);
 
       expect(_row(target, 'read_records'), <String, Object?>{
         'source_key': 'jm',
@@ -265,10 +323,12 @@ void main() {
           ),
         );
 
+      final revision = FavoriteNotifier.instance.revision;
       expect(
         () => importBackupArchive(database, archive),
         throwsA(isA<FormatException>()),
       );
+      expect(FavoriteNotifier.instance.revision, revision);
       expect(
         database
             .select('SELECT COUNT(*) AS count FROM read_records')
@@ -283,6 +343,40 @@ void main() {
       );
     });
   });
+}
+
+class _ListingClient extends WebDavClient {
+  _ListingClient()
+    : super(
+        const WebDavConfig(
+          url: 'https://dav.test/',
+          username: '',
+          password: '',
+        ),
+      );
+
+  String? requested;
+
+  @override
+  Future<WebDavResult<List<String>>> listDirectory(String path) async =>
+      WebDavResult(
+        data: [
+          '$path/backup_2026-12-13.zip',
+          '$path/backup_2026-12-01.zip',
+          '$path/backup_2026-12-32.zip',
+          '$path/unrelated.zip',
+        ],
+      );
+
+  @override
+  Future<WebDavResult<File>> downloadFile({
+    required String remotePath,
+    required String localPath,
+    void Function(int, int)? onProgress,
+  }) async {
+    requested = remotePath;
+    return const WebDavResult(error: 'Stopped before writing to disk');
+  }
 }
 
 ArchiveFile _jsonFile(String name, Object value) {

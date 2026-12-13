@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
@@ -172,8 +173,8 @@ class _HorizontalListState extends State<HorizontalList> {
             });
 
             return PhotoViewGallery(
-              backgroundDecoration: const BoxDecoration(
-                color: Color(0xFF000000),
+              backgroundDecoration: BoxDecoration(
+                color: context.semanticColors.readerCanvas,
               ),
               scrollPhysics: const BouncingScrollPhysics(),
               pageController: context.reader.pageController,
@@ -189,7 +190,7 @@ class _HorizontalListState extends State<HorizontalList> {
                 }
                 // High-contrast spinner on black canvas.
                 return ColoredBox(
-                  color: const Color(0xFF000000),
+                  color: context.semanticColors.readerCanvas,
                   child: Center(
                     child: SizedBox(
                       width: 28,
@@ -197,7 +198,7 @@ class _HorizontalListState extends State<HorizontalList> {
                       child: CircularProgressIndicator(
                         value: value,
                         strokeWidth: 3,
-                        color: const Color(0xFFECECEC),
+                        color: context.semanticColors.readerControlForeground,
                         strokeCap: StrokeCap.round,
                       ),
                     ),

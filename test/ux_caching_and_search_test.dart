@@ -375,6 +375,97 @@ void main() {
     expect(find.text('JM Page1'), findsNothing);
   });
 
+  group('multi-source pagination', () {
+    final calls = <String>[];
+    ComicGrid grid(WidgetTester tester) =>
+        tester.widget<ComicGrid>(find.byType(ComicGrid));
+
+    Future<void> search(
+      WidgetTester tester, {
+      Completer<Res<List<BaseComic>>>? slowFirst,
+      bool failPageTwo = false,
+    }) async {
+      calls.clear();
+      for (final key in ['fast', 'slow']) {
+        ComicSource.sources.add(
+          ComicSource.named(
+            key: key,
+            name: key,
+            filePath: 'test',
+            searchPageData: SearchPageData.named(
+              loadPage: (query, page, options) async {
+                calls.add('$key$page');
+                if (key == 'slow' && page == 1 && slowFirst != null) {
+                  return slowFirst.future;
+                }
+                if (key == 'slow' && page == 2 && failPageTwo) {
+                  failPageTwo = false;
+                  return const Res.error('timeout');
+                }
+                return Res(<BaseComic>[
+                  _TestComic('$key$page', '$key$page', ''),
+                ], subData: key == 'slow' && slowFirst != null ? 2 : 3);
+              },
+            ),
+          ),
+        );
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const SearchPage(sourceKey: 'all', initialQuery: 'alice'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('a late first page preserves pages already visible', (
+      tester,
+    ) async {
+      final slow = Completer<Res<List<BaseComic>>>();
+      await search(tester, slowFirst: slow);
+      await grid(tester).onLoadMore!();
+      await tester.pump();
+      expect(grid(tester).items.map((item) => item.id), contains('fast2'));
+      slow.complete(
+        const Res(<BaseComic>[_TestComic('slow1', 'slow1', '')], subData: 2),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(grid(tester).items.map((item) => item.id), contains('fast2'));
+      await grid(tester).onLoadMore!();
+      await tester.pumpAndSettle();
+      expect(
+        grid(tester).items.map((item) => item.id),
+        unorderedEquals(['fast1', 'fast2', 'fast3', 'slow1', 'slow2']),
+      );
+      expect(grid(tester).hasMore, isFalse);
+    });
+
+    testWidgets('retries only the failed source at its own page', (
+      tester,
+    ) async {
+      await search(tester, failPageTwo: true);
+      for (var i = 0; i < 3; i++) {
+        await grid(tester).onLoadMore!();
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(calls, [
+        'fast1',
+        'slow1',
+        'fast2',
+        'slow2',
+        'fast3',
+        'slow2',
+        'slow3',
+      ]);
+      expect(grid(tester).items, hasLength(6));
+      expect(grid(tester).hasMore, isFalse);
+    });
+  });
+
   testWidgets('RecommendationCarousel resolves per-item cover configs instead of reusing parent cover', (
     tester,
   ) async {
