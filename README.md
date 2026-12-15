@@ -10,11 +10,11 @@
 
 基于 Flutter 构建，**JoyComic 2.0** 全面升级 Liquid Glass 视觉体系，内置 6 大主流漫画源并支持自定义 JSON 规则扩展，集成高清动漫追番播放器、五模式漫画精读、离线下载防缺页校验、整章 PDF 导出与 WebDAV 跨设备云同步。纯 Dart / Flutter 实现，iOS 工程由云端 CI 自动生成。
 
-🌐 **官方网站**：[https://joycomic.ojason.top](https://joycomic.ojason.top) · 💬 **交流社区**：[学AI，上 LINUX DO](https://linux.do) · 当前版本：`2.0.0`
+🌐 **官方网站**：[https://joycomic.ojason.top](https://joycomic.ojason.top) · 💬 **交流社区**：[学AI，上 LINUX DO](https://linux.do) · 当前版本：`2.0.1`
 
 [![Website](https://img.shields.io/badge/官网-joycomic.ojason.top-C93033?style=flat-square&logo=vercel&logoColor=white)](https://joycomic.ojason.top)
 [![LINUX DO](https://img.shields.io/badge/社区-LINUX%20DO-1E88E5?style=flat-square&logo=discourse&logoColor=white)](https://linux.do)
-[![Version](https://img.shields.io/badge/version-2.0.0-C93033?style=flat-square&logo=semver&logoColor=white)](https://github.com/xiaoqi419/JoyComic/releases)
+[![Version](https://img.shields.io/badge/version-2.0.1-C93033?style=flat-square&logo=semver&logoColor=white)](https://github.com/xiaoqi419/JoyComic/releases)
 [![Flutter](https://img.shields.io/badge/Flutter-3.32%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.10%2B-0175C2?style=flat-square&logo=dart&logoColor=white)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/platform-iOS-000000?style=flat-square&logo=apple&logoColor=white)](#)
