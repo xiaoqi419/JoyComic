@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart';
-import 'package:flutter/foundation.dart' show PlatformDispatcher;
+import 'package:flutter/foundation.dart'
+    show PlatformDispatcher, TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
@@ -53,6 +55,9 @@ import 'views/video/video_player_page.dart';
 Future<void> main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
   MediaKit.ensureInitialized();
   try {
     await Log.initialize();
@@ -100,7 +105,10 @@ Future<void> main() async {
 
 final appRouter = GoRouter(
   initialLocation: '/',
-  observers: [CNTabBarRouteObserver()],
+  observers: [
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+      CNTabBarRouteObserver(),
+  ],
   routes: [
     GoRoute(path: '/', builder: (context, state) => const MainScaffold()),
     GoRoute(
@@ -343,8 +351,26 @@ class JoyComicApp extends StatelessWidget {
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: themeMode,
-          builder: (context, child) =>
-              PrivacyGate(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final overlay =
+                (isDark
+                        ? SystemUiOverlayStyle.light
+                        : SystemUiOverlayStyle.dark)
+                    .copyWith(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Colors.transparent,
+                      systemNavigationBarDividerColor: Colors.transparent,
+                      systemNavigationBarIconBrightness: isDark
+                          ? Brightness.light
+                          : Brightness.dark,
+                      systemNavigationBarContrastEnforced: false,
+                    );
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: PrivacyGate(child: child ?? const SizedBox.shrink()),
+            );
+          },
         );
       },
     );

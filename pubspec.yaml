@@ -1,5 +1,5 @@
 name: joycomic
-description: "Joy Comic - 哔咔 & 禁漫双源 iOS 漫画阅读器。"
+description: "Joy Comic - 哔咔 & 禁漫多源跨平台漫画阅读器。"
 publish_to: "none"
 
 # iOS: build-name -> CFBundleShortVersionString, build-number -> CFBundleVersion
@@ -103,18 +103,26 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
 
 flutter_launcher_icons:
+  android: true
   ios: true
   image_path: "assets/app.jpg"
+  adaptive_icon_background: "#FAF8F5"
+  adaptive_icon_foreground: "assets/app.jpg"
   remove_alpha_ios: true
 
 flutter_native_splash:
-  android: false
+  android: true
   ios: true
   web: false
   background_image: "build/splash/splash_bg_light.png"
   background_image_dark: "build/splash/splash_bg_dark.png"
   ios_content_mode: scaleAspectFill
+  android_gravity: fill
   fullscreen: true
+  android_12:
+    color: "#FAF8F5"
+    color_dark: "#0E0F12"
+    image: "assets/app.jpg"
 
 flutter:
   uses-material-design: true

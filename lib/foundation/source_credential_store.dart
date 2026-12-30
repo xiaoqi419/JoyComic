@@ -15,7 +15,12 @@ abstract interface class SecretKeyValueStore {
 
 class FlutterSecureKeyValueStore implements SecretKeyValueStore {
   const FlutterSecureKeyValueStore([
-    this.storage = const FlutterSecureStorage(),
+    this.storage = const FlutterSecureStorage(
+      aOptions: AndroidOptions(
+        encryptedSharedPreferences: true,
+        resetOnError: true,
+      ),
+    ),
   ]);
 
   final FlutterSecureStorage storage;

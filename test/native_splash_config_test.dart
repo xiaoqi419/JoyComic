@@ -14,22 +14,24 @@ void main() {
       expect(pubspec, contains('flutter_native_splash:'));
 
       final splashSection = pubspec.split('\nflutter_native_splash:').last;
-      expect(splashSection, contains('android: false'));
-      expect(splashSection, contains('ios: true'));
-      expect(splashSection, contains('web: false'));
+      final topLevelSplash = splashSection.split('\n  android_12:').first;
+      expect(topLevelSplash, contains('android: true'));
+      expect(topLevelSplash, contains('ios: true'));
+      expect(topLevelSplash, contains('web: false'));
       expect(
-        splashSection,
+        topLevelSplash,
         contains('background_image: "build/splash/splash_bg_light.png"'),
       );
       expect(
-        splashSection,
+        topLevelSplash,
         contains('background_image_dark: "build/splash/splash_bg_dark.png"'),
       );
       expect(
-        RegExp(r'^\s*color\s*:', multiLine: true).hasMatch(splashSection),
+        RegExp(r'^  color\s*:', multiLine: true).hasMatch(topLevelSplash),
         isFalse,
-        reason: 'flutter_native_splash forbids setting color together with background_image',
+        reason: 'flutter_native_splash forbids setting top-level color together with background_image',
       );
+      expect(splashSection, contains('android_12:'));
     });
 
     test('CI pipelines fetch splash PNGs from object storage before running flutter_native_splash', () {

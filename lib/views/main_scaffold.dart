@@ -35,6 +35,7 @@ class _MainScaffoldState extends State<MainScaffold> {
   static bool _startupUpdateChecked = false;
   int _index = 0;
   final Set<int> _activatedTabs = <int>{0};
+  DateTime? _lastBackPressedAt;
 
   @override
   void initState() {
@@ -94,44 +95,72 @@ class _MainScaffoldState extends State<MainScaffold> {
     context.push('/search');
   }
 
+  void _handleRootPop(bool didPop, Object? result) {
+    if (didPop) return;
+    if (_index != 0) {
+      HapticFeedback.selectionClick();
+      setState(() => _index = 0);
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBackPressedAt != null &&
+        now.difference(_lastBackPressedAt!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackPressedAt = now;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('再按一次返回退出应用'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      extendBody: true,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: IndexedStack(
-              index: _index,
-              children: [
-                for (var i = 0; i < _tabs.length; i++)
-                  _activatedTabs.contains(i)
-                      ? _tabs[i].page
-                      : const SizedBox.shrink(),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SafeArea(
-              top: false,
-              child: _AdaptiveLiquidTabBar(
-                tabs: _tabs,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _handleRootPop,
+      child: Scaffold(
+        extendBody: true,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: IndexedStack(
                 index: _index,
-                onTap: (i) {
-                  if (i != _index) HapticFeedback.selectionClick();
-                  setState(() {
-                    _index = i;
-                    _activatedTabs.add(i);
-                  });
-                },
-                onSearchTap: _openSearch,
+                children: [
+                  for (var i = 0; i < _tabs.length; i++)
+                    _activatedTabs.contains(i)
+                        ? _tabs[i].page
+                        : const SizedBox.shrink(),
+                ],
               ),
             ),
-          ),
-        ],
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: _AdaptiveLiquidTabBar(
+                  tabs: _tabs,
+                  index: _index,
+                  onTap: (i) {
+                    if (i != _index) HapticFeedback.selectionClick();
+                    setState(() {
+                      _index = i;
+                      _activatedTabs.add(i);
+                    });
+                  },
+                  onSearchTap: _openSearch,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

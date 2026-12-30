@@ -1,0 +1,5 @@
+# Copy to android/key.properties (gitignored) and fill in your release keystore details.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=joycomic
+storeFile=joycomic-release.jks

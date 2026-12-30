@@ -920,8 +920,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             : baseTitle;
     final semantic = context.semanticColors;
 
-    return Scaffold(
-      backgroundColor: semantic.readerCanvas,
+    return PopScope(
+      canPop: !_isFullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullscreen) {
+          unawaited(_toggleFullscreen());
+        }
+      },
+      child: Scaffold(
+        backgroundColor: semantic.readerCanvas,
       appBar: _isFullscreen
           ? null
           : AppBar(
@@ -1003,6 +1010,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                 ),
               ],
             ),
+      ),
     );
   }
 
