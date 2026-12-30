@@ -1,0 +1,115 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Prepare iOS project, icons, and splash
+        run: |
+          set -euo pipefail
+          if [ ! -d ios ]; then
+            flutter create . --platforms=ios
+          fi
+          if [ -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          fi
+          if [ -f ios/Podfile ]; then
+            sed -i '' "s/^# *platform :ios.*/platform :ios, '15.0'/; s/^platform :ios.*/platform :ios, '15.0'/" ios/Podfile
+          fi
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Joy Comic" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Joy Comic" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CFBundleName string Joy Comic" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :CFBundleName Joy Comic" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 选择漫画图片用于以图搜图" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 选择漫画图片用于以图搜图" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 拍摄漫画图片用于以图搜图" ios/Runner/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 拍摄漫画图片用于以图搜图" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Delete :FLTEnableImpeller" ios/Runner/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :FLTEnableImpeller bool false" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" ios/Runner/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoadsInMedia bool true" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoadsInWebContent bool true" ios/Runner/Info.plist
+
+          mkdir -p build/splash
+          curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 https://ywbmimg.yqzynkj.cn/splash_bg_light.png -o build/splash/splash_bg_light.png
+          curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 https://ywbmimg.yqzynkj.cn/splash_bg_dark.png -o build/splash/splash_bg_dark.png
+
+          cat > build/flutter_launcher_icons_ios.yaml <<'EOF'
+          flutter_launcher_icons:
+            android: false
+            ios: true
+            image_path: "assets/app.jpg"
+            remove_alpha_ios: true
+          EOF
+          dart run flutter_launcher_icons -f build/flutter_launcher_icons_ios.yaml
+
+          cat > build/flutter_native_splash_ios.yaml <<'EOF'
+          flutter_native_splash:
+            android: false
+            ios: true
+            web: false
+            background_image: "build/splash/splash_bg_light.png"
+            background_image_dark: "build/splash/splash_bg_dark.png"
+            ios_content_mode: scaleAspectFill
+            fullscreen: true
+          EOF
+          dart run flutter_native_splash:create --path=build/flutter_native_splash_ios.yaml
+
+      - name: Build unsigned iOS app and package IPA
+        run: |
+          set -euo pipefail
+          RAW_VERSION="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
+          BUILD_NAME="${RAW_VERSION%%+*}"
+          BUILD_NUMBER="$(git rev-list --count HEAD)"
+          echo "Building JoyComic iOS v$BUILD_NAME ($BUILD_NUMBER)"
+
+          cat >> ios/Flutter/Release.xcconfig <<'EOF'
+
+          DEVELOPMENT_TEAM=0000000000
+          CODE_SIGN_STYLE=Manual
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          EOF
+
+          flutter build ios --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER"
+
+          APP_PATH="$(find build/ios -name '*.app' -type d -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app bundle was produced." >&2
+            exit 1
+          fi
+
+          mkdir -p release-ipa/Payload
+          cp -R "$APP_PATH" release-ipa/Payload/
+          cd release-ipa
+          zip -qry joycomic-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh joycomic-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: joycomic-unsigned-ipa
+          path: release-ipa/joycomic-unsigned.ipa
+          if-no-files-found: error
