@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
@@ -14,8 +15,10 @@ import '../../foundation/download_task.dart';
 import '../../foundation/pdf_exporter.dart';
 import '../../foundation/share_helper.dart';
 import '../../theme/app_radius.dart';
+import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../common/widgets/comic_cover.dart';
+import '../common/widgets/empty_state.dart';
 import '../reader/state/comic_state.dart';
 
 class DownloadPage extends StatefulWidget {
@@ -85,11 +88,14 @@ class _GroupedTaskList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (tasks.isEmpty) {
-      return Center(
-        child: Text(
-          completed ? '暂无已下载章节' : '暂无下载任务',
-          style: TextStyle(color: context.tertiaryTextColor),
-        ),
+      return EmptyState(
+        icon: completed
+            ? Icons.download_done_rounded
+            : Icons.downloading_rounded,
+        title: completed ? '暂无已下载章节' : '暂无下载任务',
+        subtitle: completed
+            ? '在漫画详情页缓存章节后，可在这里离线阅读'
+            : '开始下载的章节会实时显示在这里',
       );
     }
     final groups = <(String, String), List<DownloadTask>>{};
@@ -99,7 +105,12 @@ class _GroupedTaskList extends StatelessWidget {
           .add(task);
     }
     return ListView(
-      padding: const EdgeInsets.all(AppSpacing.sm),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        bottomContentInset(context),
+      ),
       children: <Widget>[
         for (final group in groups.values) _ComicDownloadGroup(tasks: group),
       ],
@@ -115,20 +126,23 @@ class _ComicDownloadGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final first = tasks.first;
+    final source = ComicSource.find(first.sourceKey);
+    final sourceName = source?.name ?? first.sourceKey;
     final headers = first.coverUrl.startsWith('http')
-        ? ComicSource.find(
-            first.sourceKey,
-          )?.getThumbnailLoadingConfig?.call(first.coverUrl)
+        ? source?.getThumbnailLoadingConfig?.call(first.coverUrl)
         : null;
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: context.surfaceColor,
-        borderRadius: AppRadius.brMd,
-        border: Border.all(color: context.borderColor),
+        borderRadius: AppRadius.brCard,
+        border: Border.all(color: context.hairlineBorderColor),
       ),
       child: ExpansionTile(
         initiallyExpanded: true,
+        shape: const Border(),
+        collapsedShape: const Border(),
         leading: ComicCover(
           url: first.coverUrl,
           width: 42,
@@ -140,11 +154,18 @@ class _ComicDownloadGroup extends StatelessWidget {
           first.title.isEmpty ? first.comicId : first.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: context.primaryTextColor),
+          style: TextStyle(
+            color: context.primaryTextColor,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         subtitle: Text(
-          '${tasks.length} 个章节 · ${first.sourceKey}',
-          style: TextStyle(color: context.tertiaryTextColor, fontSize: 12),
+          '${tasks.length} 个章节 · $sourceName',
+          style: TextStyle(
+            color: context.tertiaryTextColor,
+            fontSize: 12,
+            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          ),
         ),
         children: <Widget>[for (final task in tasks) _TaskTile(task: task)],
       ),
@@ -228,19 +249,28 @@ class _TaskTileState extends State<_TaskTile> {
           if (task.status == DownloadStatus.downloading)
             IconButton(
               tooltip: '暂停',
-              onPressed: () => DownloadManager.instance.pause(task.id!),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                DownloadManager.instance.pause(task.id!);
+              },
               icon: const Icon(Icons.pause_rounded),
             )
           else if (task.status == DownloadStatus.paused)
             IconButton(
               tooltip: '继续',
-              onPressed: () => DownloadManager.instance.resume(task.id!),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                DownloadManager.instance.resume(task.id!);
+              },
               icon: const Icon(Icons.play_arrow_rounded),
             )
           else if (task.status == DownloadStatus.failed)
             IconButton(
               tooltip: '重试',
-              onPressed: () => DownloadManager.instance.retry(task.id!),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                DownloadManager.instance.retry(task.id!);
+              },
               icon: Icon(
                 Icons.refresh_rounded,
                 color: context.colorScheme.error,
@@ -250,17 +280,25 @@ class _TaskTileState extends State<_TaskTile> {
             IconButton(
               key: ValueKey('repair-download-${task.id ?? task.chapterId}'),
               tooltip: '补下缺页',
-              onPressed: () => DownloadManager.instance.repair(task.id!),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                DownloadManager.instance.repair(task.id!);
+              },
               icon: Icon(
                 Icons.refresh_rounded,
                 color: context.colorScheme.error,
               ),
             )
-          else if (offlineReady) ...[
+          else if (offlineReady)
             IconButton(
               key: ValueKey('export-pdf-${task.id ?? task.chapterId}'),
               tooltip: '导出并分享 PDF',
-              onPressed: _exportingPdf ? null : () => _exportPdf(context),
+              onPressed: _exportingPdf
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      _exportPdf(context);
+                    },
               icon: _exportingPdf
                   ? const SizedBox(
                       width: 18,
@@ -269,8 +307,6 @@ class _TaskTileState extends State<_TaskTile> {
                     )
                   : const Icon(Icons.picture_as_pdf_outlined, size: 20),
             ),
-            Icon(Icons.menu_book_rounded, color: context.successColor),
-          ],
           IconButton(
             tooltip: '删除',
             onPressed: () => _showDeleteChoices(context),
@@ -325,6 +361,7 @@ class _TaskTileState extends State<_TaskTile> {
     final deleteFiles = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: context.surfaceColor,
+      showDragHandle: true,
       builder: (context) => SafeArea(
         child: Wrap(
           children: <Widget>[

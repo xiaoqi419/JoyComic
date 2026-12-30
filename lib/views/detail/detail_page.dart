@@ -22,6 +22,7 @@ import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_typography.dart';
+import '../common/widgets/empty_state.dart';
 import '../reader/utils/source_aware_image.dart';
 import 'detail_navigation.dart';
 import 'detail_view_model.dart';
@@ -263,32 +264,14 @@ class _Error extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return ColoredBox(
       color: context.pageBackground,
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline_rounded,
-              size: 48,
-              color: context.tertiaryTextColor,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.secondaryTextColor),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('重试'),
-            ),
-          ],
-        ),
+      child: EmptyState(
+        icon: Icons.error_outline_rounded,
+        title: '加载失败',
+        subtitle: message,
+        actionLabel: '重试',
+        onAction: onRetry,
       ),
     );
   }

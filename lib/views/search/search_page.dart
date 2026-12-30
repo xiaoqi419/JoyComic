@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../comic_source/comic_source.dart';
 import '../../database/search_history_helper.dart';
@@ -28,6 +29,7 @@ import '../../foundation/comic_link_resolver.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
 import '../../foundation/tag_translator.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
@@ -863,21 +865,20 @@ class _SearchField extends StatelessWidget {
             ),
           ),
           if (controller.text.isNotEmpty)
-            InkWell(
-              onTap: onClear,
-              borderRadius: AppRadius.pill(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: context.surfaceColor,
-                  borderRadius: AppRadius.pill(20),
-                ),
-                child: Text(
-                  '清除',
-                  style: AppTypography.meta(context).copyWith(
-                    fontSize: 11,
-                    color: context.secondaryTextColor,
-                  ),
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                tooltip: '清除',
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  onClear();
+                },
+                icon: Icon(
+                  Icons.cancel_rounded,
+                  size: 18,
+                  color: context.tertiaryTextColor,
                 ),
               ),
             ),
@@ -973,16 +974,20 @@ class _SearchHomeState extends State<_SearchHome> {
             ),
             const Spacer(),
             if (_history.isNotEmpty)
-              InkWell(
-                onTap: () {
+              IconButton(
+                tooltip: '清空搜索历史',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
                   try {
                     _historyHelper.clear();
                   } catch (_) {}
                   setState(() => _history = const []);
                 },
-                child: Icon(
+                icon: Icon(
                   Icons.delete_outline_rounded,
-                  size: 18,
+                  size: 19,
                   color: context.tertiaryTextColor,
                 ),
               ),
@@ -1014,11 +1019,23 @@ class _SearchHomeState extends State<_SearchHome> {
         ),
         const SizedBox(height: AppSpacing.xs),
         if (_loadingTags)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: CircularProgressIndicator(
-              color: context.colorScheme.primary,
-              strokeWidth: 2,
+          Skeletonizer(
+            enabled: true,
+            effect: ShimmerEffect(
+              baseColor: context.semanticColors.shimmerBase,
+              highlightColor: context.semanticColors.shimmerHighlight,
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: const [
+                _SkeletonTagPill(width: 72),
+                _SkeletonTagPill(width: 88),
+                _SkeletonTagPill(width: 64),
+                _SkeletonTagPill(width: 96),
+                _SkeletonTagPill(width: 76),
+                _SkeletonTagPill(width: 82),
+              ],
             ),
           )
         else
@@ -1121,6 +1138,23 @@ class _SourceFilterBar extends StatelessWidget {
   }
 }
 
+class _SkeletonTagPill extends StatelessWidget {
+  const _SkeletonTagPill({required this.width});
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: 30,
+      decoration: BoxDecoration(
+        color: context.semanticColors.shimmerBase,
+        borderRadius: AppRadius.pill(30),
+      ),
+    );
+  }
+}
+
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     super.key,
@@ -1134,26 +1168,31 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
     return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      borderRadius: AppRadius.pill(36),
+      child: AnimatedContainer(
+        duration: AppMotion.quick,
+        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: active
-              ? context.colorScheme.primaryContainer
-              : context.surfaceColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.borderColor),
+          color: active ? scheme.primary : context.elevatedSurfaceColor,
+          borderRadius: AppRadius.pill(36),
+          border: Border.all(
+            color: active ? scheme.primary : context.hairlineBorderColor,
+            width: 0.8,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: active
-                ? context.colorScheme.onPrimaryContainer
-                : context.secondaryTextColor,
+            color: active ? scheme.onPrimary : context.secondaryTextColor,
           ),
         ),
       ),

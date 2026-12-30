@@ -14,6 +14,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
@@ -29,6 +30,7 @@ import '../../foundation/webdav_config_store.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
+import '../../theme/app_typography.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -640,35 +642,31 @@ class _SettingsGroup extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
+            AppSpacing.md + 4,
             AppSpacing.lg,
             AppSpacing.md,
             AppSpacing.xs,
           ),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: context.tertiaryTextColor,
-            ),
-          ),
+          child: Text(title, style: AppTypography.eyebrow(context)),
         ),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          decoration: BoxDecoration(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Material(
             color: context.surfaceColor,
-            borderRadius: AppRadius.brLg,
-            border: Border.all(color: context.borderColor),
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < items.length; i++) ...[
-                items[i],
-                if (i != items.length - 1)
-                  Divider(height: 1, indent: 56, color: context.dividerColor),
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.brCard,
+              side: BorderSide(color: context.hairlineBorderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  items[i],
+                  if (i != items.length - 1)
+                    Divider(height: 1, indent: 60, color: context.dividerColor),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -697,26 +695,37 @@ class _SettingsItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final action = onTap ?? (route == null ? null : () => context.push(route!));
+    final tint = iconColor ?? context.colorScheme.primary;
+    final badgeBg = iconColor != null
+        ? iconColor!.withValues(alpha: 0.12)
+        : context.colorScheme.primaryContainer;
     return InkWell(
       onTap: action,
-      borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm + 2,
+          vertical: AppSpacing.sm,
         ),
         child: Row(
           children: [
-            Icon(
-              icon,
-              size: 22,
-              color: iconColor ?? context.colorScheme.primary,
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: AppRadius.brSm,
+              ),
+              child: Icon(icon, size: 18, color: tint),
             ),
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpacing.sm + 2),
             Expanded(
               child: Text(
                 label,
-                style: TextStyle(fontSize: 15, color: context.primaryTextColor),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: context.primaryTextColor,
+                ),
               ),
             ),
             if (loading)
@@ -731,6 +740,9 @@ class _SettingsItem extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   color: context.tertiaryTextColor,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
                 ),
               ),
             const SizedBox(width: AppSpacing.xxs),
@@ -769,17 +781,35 @@ class _SettingsSwitchItem extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 22, color: context.colorScheme.primary),
-          const SizedBox(width: AppSpacing.md),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: context.colorScheme.primaryContainer,
+              borderRadius: AppRadius.brSm,
+            ),
+            child: Icon(icon, size: 18, color: context.colorScheme.primary),
+          ),
+          const SizedBox(width: AppSpacing.sm + 2),
           Expanded(
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 15, color: context.primaryTextColor),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: context.primaryTextColor,
+              ),
             ),
           ),
-          Switch(value: value, onChanged: onChanged),
+          Switch(
+            value: value,
+            onChanged: (next) {
+              HapticFeedback.selectionClick();
+              onChanged(next);
+            },
+          ),
         ],
       ),
     );
@@ -811,17 +841,26 @@ class _ThemeModeItem extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(
-                    Icons.palette_outlined,
-                    size: 22,
-                    color: context.colorScheme.primary,
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: context.colorScheme.primaryContainer,
+                      borderRadius: AppRadius.brSm,
+                    ),
+                    child: Icon(
+                      Icons.palette_outlined,
+                      size: 18,
+                      color: context.colorScheme.primary,
+                    ),
                   ),
-                  const SizedBox(width: AppSpacing.md),
+                  const SizedBox(width: AppSpacing.sm + 2),
                   Expanded(
                     child: Text(
                       '主题模式',
                       style: TextStyle(
                         fontSize: 15,
+                        fontWeight: FontWeight.w500,
                         color: context.primaryTextColor,
                       ),
                     ),
@@ -847,6 +886,7 @@ class _ThemeModeItem extends StatelessWidget {
                   ],
                   selected: {mode},
                   onSelectionChanged: (selection) async {
+                    HapticFeedback.selectionClick();
                     await appData.setThemeMode(selection.single);
                   },
                 ),

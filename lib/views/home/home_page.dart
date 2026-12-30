@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
@@ -23,10 +24,12 @@ import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
 import '../../theme/widgets/glass_surface.dart';
+import '../../theme/widgets/tactile_press.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/comic_grid.dart';
 import '../common/widgets/empty_state.dart';
+import '../common/widgets/loading_grid.dart';
 import '../common/widgets/section_header.dart';
 import '../common/widgets/source_login_prompt.dart';
 import 'widgets/home_tool_bar.dart';
@@ -178,6 +181,7 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
 
   void _selectSource(String sourceKey) {
     if (_selectedSourceKey == sourceKey) return;
+    HapticFeedback.selectionClick();
     final cached = _memoryCache[sourceKey];
     final fetchedAt = _lastFetchedAt[sourceKey];
     final isFresh =
@@ -474,8 +478,12 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
                   comics: heroComics,
                   heroController: _heroController,
                   currentIndex: _heroIndex,
+                  sourceLabel: _activeSourceLabel(available),
+                  hasMultipleSources: available.length > 1,
+                  onSelectSource: available.isEmpty
+                      ? null
+                      : () => _openSourcePickerSheet(available),
                   onPageChanged: (index) => setState(() => _heroIndex = index),
-                  onSearch: () => context.push('/search'),
                   onOpenDetail: (comic) => context.push(
                     _detailLocation(featured.sourceKey, comic.id),
                   ),
@@ -510,82 +518,20 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
                 ),
               ),
             ],
-            if (available.isNotEmpty && resolvedKey != null) ...[
-              const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
+            if (available.length > 1 && resolvedKey != null) ...[
+              const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.sm)),
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    0,
-                    AppSpacing.md,
-                    AppSpacing.xs,
-                  ),
-                  child: Row(
-                    children: [
-                      Text('当前源精选', style: AppTypography.section(context)),
-                      const Spacer(),
-                      if (heroComics.isNotEmpty)
-                        InkWell(
-                          key: const Key('home-source-picker-button'),
-                          onTap: () => _openSourcePickerSheet(available),
-                          borderRadius: AppRadius.pill(28),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: context.semanticColors.surfaceMuted,
-                              borderRadius: AppRadius.pill(28),
-                              border: Border.all(
-                                color: context.hairlineBorderColor,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _activeSourceLabel(available),
-                                  style: AppTypography.meta(context).copyWith(
-                                    color: context.colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (available.length > 1) ...[
-                                  const SizedBox(width: 2),
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 16,
-                                    color: context.secondaryTextColor,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                child: _HomeSourceStrip(
+                  sources: available,
+                  selectedKey: resolvedKey,
+                  onSelect: _selectSource,
                 ),
               ),
-              if (available.length > 1)
-                SliverToBoxAdapter(
-                  child: _HomeSourceStrip(
-                    sources: available,
-                    selectedKey: resolvedKey,
-                    onSelect: _selectSource,
-                  ),
-                ),
             ],
-            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.sm)),
             if (_loading && content.sections.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: CircularProgressIndicator(
-                    color: context.colorScheme.primary,
-                    strokeWidth: 2.5,
-                  ),
-                ),
+              const SliverToBoxAdapter(
+                child: LoadingGrid(shrinkWrap: true, itemCount: 9),
               )
             else ...[
               for (final requirement in content.loginRequired)
@@ -780,8 +726,10 @@ class _FullBleedHero extends StatelessWidget {
     required this.comics,
     required this.heroController,
     required this.currentIndex,
+    required this.sourceLabel,
+    required this.hasMultipleSources,
+    required this.onSelectSource,
     required this.onPageChanged,
-    required this.onSearch,
     required this.onOpenDetail,
   });
 
@@ -789,8 +737,10 @@ class _FullBleedHero extends StatelessWidget {
   final List<BaseComic> comics;
   final PageController heroController;
   final int currentIndex;
+  final String sourceLabel;
+  final bool hasMultipleSources;
+  final VoidCallback? onSelectSource;
   final ValueChanged<int> onPageChanged;
-  final VoidCallback onSearch;
   final ValueChanged<BaseComic> onOpenDetail;
 
   @override
@@ -867,7 +817,7 @@ class _FullBleedHero extends StatelessWidget {
               ),
               // Floating brand bar inside top safe area
               Positioned(
-                top: topInset + 10,
+                top: topInset + 6,
                 left: AppSpacing.md,
                 right: AppSpacing.md,
                 child: Row(
@@ -877,26 +827,59 @@ class _FullBleedHero extends StatelessWidget {
                       style: AppTypography.largeTitle(context).copyWith(
                         fontSize: 22,
                         color: onImage,
+                        shadows: <Shadow>[
+                          Shadow(
+                            color: colors.imageScrimSoft,
+                            blurRadius: 10,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
                       ),
                     ),
                     const Spacer(),
-                    InkWell(
-                      onTap: onSearch,
-                      borderRadius: AppRadius.pill(34),
-                      child: GlassSurface(
-                        borderRadius: AppRadius.pill(34),
-                        blurSigma: 16,
-                        shadows: const <BoxShadow>[],
-                        backgroundColor: colors.imageScrimSoft,
-                        borderColor: onImage.withValues(alpha: 0.24),
-                        padding: const EdgeInsets.all(7),
-                        child: Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: onImage,
+                    if (onSelectSource != null)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Center(
+                          child: InkWell(
+                            key: const Key('home-source-picker-button'),
+                            onTap: onSelectSource,
+                            borderRadius: AppRadius.pill(34),
+                            child: GlassSurface(
+                              borderRadius: AppRadius.pill(34),
+                              blurSigma: 16,
+                              shadows: const <BoxShadow>[],
+                              backgroundColor: colors.imageScrimSoft,
+                              borderColor: onImage.withValues(alpha: 0.24),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    sourceLabel,
+                                    style: AppTypography.meta(context).copyWith(
+                                      color: onImage,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (hasMultipleSources) ...[
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 16,
+                                      color: onImage.withValues(alpha: 0.9),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1063,29 +1046,34 @@ class _ContinueReadingShelf extends StatelessWidget {
             children: [
               Text('继续阅读', style: AppTypography.section(context)),
               const Spacer(),
-              InkWell(
-                onTap: onOpenHistory,
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '历史',
-                        style: AppTypography.meta(context).copyWith(
-                          color: context.secondaryTextColor,
-                        ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Center(
+                  child: InkWell(
+                    onTap: onOpenHistory,
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
                       ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: context.secondaryTextColor,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '历史',
+                            style: AppTypography.meta(context).copyWith(
+                              color: context.secondaryTextColor,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: context.secondaryTextColor,
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1107,10 +1095,11 @@ class _ContinueReadingShelf extends StatelessWidget {
               )?.getThumbnailLoadingConfig?.call(record.cover);
               final total = record.pageCount > 0 ? record.pageCount : 1;
               final progress = ((record.pageNo + 1) / total).clamp(0.08, 1.0);
-              return GestureDetector(
-                onTap: () => onSelect(record),
-                child: SizedBox(
-                  width: 108,
+              return TactilePress(
+                child: GestureDetector(
+                  onTap: () => onSelect(record),
+                  child: SizedBox(
+                    width: 108,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1178,6 +1167,7 @@ class _ContinueReadingShelf extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
               );
             },
           ),
@@ -1282,10 +1272,13 @@ class _HomeSourceStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      height: 44,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 4,
+        ),
         children: [
           for (final source in sources)
             Padding(

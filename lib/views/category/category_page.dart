@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,9 +21,11 @@ import '../../theme/app_safe_area.dart';
 import '../../theme/app_shadows.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/widgets/tactile_press.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
+import '../common/widgets/loading_grid.dart';
 
 String buildCategoryContentLocation({
   required String sourceKey,
@@ -174,16 +177,20 @@ class _SegmentedSourceControl extends StatelessWidget {
     if (sources.length > 3) {
       final pillRadius = AppRadius.pill(36);
       return SizedBox(
-        height: 40,
+        height: 44,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(vertical: 2),
           itemCount: sources.length,
           separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.xs),
           itemBuilder: (context, i) {
             final selected = i == selectedIndex;
             return InkWell(
               key: ValueKey('category-source-tab-${sources[i].key}'),
-              onTap: () => onSelected(i),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onSelected(i);
+              },
               borderRadius: pillRadius,
               child: AnimatedContainer(
                 duration: AppMotion.quick,
@@ -447,7 +454,7 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
   Widget build(BuildContext context) {
     super.build(context);
     if (_loading && _categories.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingGrid(childAspectRatio: 0.78, itemCount: 9);
     }
     if (_error != null && _categories.isEmpty) {
       return EmptyState(
@@ -469,6 +476,14 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
     }
 
     final bottomPadding = floatingTabBarBottomInset(context);
+    final parentTitles = <String, String>{
+      for (final cat in _categories)
+        if (cat.parentKey == null || cat.parentKey!.isEmpty) cat.key: cat.title,
+    };
+    final titleCounts = <String, int>{};
+    for (final cat in _categories) {
+      titleCounts[cat.title] = (titleCounts[cat.title] ?? 0) + 1;
+    }
     return RefreshIndicator(
       color: context.colorScheme.primary,
       onRefresh: () => _load(refreshing: true),
@@ -494,9 +509,16 @@ class _SourceCategoryViewState extends State<_SourceCategoryView>
         itemCount: _categories.length,
         itemBuilder: (context, index) {
           final category = _categories[index];
+          final parentKey = category.parentKey;
+          final hasDuplicateTitle = (titleCounts[category.title] ?? 0) > 1;
+          final parentTitle =
+              (hasDuplicateTitle && parentKey != null && parentKey.isNotEmpty)
+              ? parentTitles[parentKey]
+              : null;
           return _CategoryGridItem(
             source: widget.source,
             category: category,
+            parentTitle: parentTitle,
             resolvedCover: _resolvedCovers[category.key],
             onTap: () => context.push(
               buildCategoryContentLocation(
@@ -515,12 +537,14 @@ class _CategoryGridItem extends StatelessWidget {
   const _CategoryGridItem({
     required this.source,
     required this.category,
+    this.parentTitle,
     this.resolvedCover,
     required this.onTap,
   });
 
   final ComicSource source;
   final SourceCategory category;
+  final String? parentTitle;
   final String? resolvedCover;
   final VoidCallback onTap;
 
@@ -537,61 +561,94 @@ class _CategoryGridItem extends StatelessWidget {
         ? config!['url'] as String
         : cover;
 
-    return InkWell(
-      key: ValueKey('category-${source.key}-${category.key}'),
-      onTap: onTap,
-      borderRadius: AppRadius.brCard,
-      child: Column(
-        children: <Widget>[
-          AspectRatio(
-            aspectRatio: 1,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: AppRadius.brCard,
-                border: Border.all(color: context.hairlineBorderColor),
-                boxShadow: AppShadows.card,
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: requestUrl == null || requestUrl.isEmpty
-                  ? _CategoryPlaceholder(title: category.title)
-                  : LayoutBuilder(
-                      builder: (context, constraints) => ComicCover(
-                        url: requestUrl,
-                        width: constraints.maxWidth,
-                        aspectRatio: 1,
-                        radius: 0,
-                        elevation: false,
-                        border: false,
-                        headers: config,
-                        placeholder: _CategoryPlaceholder(title: category.title),
-                      ),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Flexible(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (category.parentKey?.isNotEmpty ?? false)
-                  Icon(
-                    Icons.subdirectory_arrow_right,
-                    size: 16,
-                    color: context.secondaryTextColor,
-                  ),
-                Flexible(
-                  child: Text(
-                    category.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.cardTitle(context),
-                  ),
+    return TactilePress(
+      child: InkWell(
+        key: ValueKey('category-${source.key}-${category.key}'),
+        onTap: onTap,
+        borderRadius: AppRadius.brCard,
+        child: Column(
+          children: <Widget>[
+            AspectRatio(
+              aspectRatio: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.brCard,
+                  border: Border.all(color: context.hairlineBorderColor),
+                  boxShadow: AppShadows.card,
                 ),
-              ],
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (requestUrl == null || requestUrl.isEmpty)
+                      _CategoryPlaceholder(title: category.title)
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) => ComicCover(
+                          url: requestUrl,
+                          width: constraints.maxWidth,
+                          aspectRatio: 1,
+                          radius: 0,
+                          elevation: false,
+                          border: false,
+                          headers: config,
+                          placeholder: _CategoryPlaceholder(
+                            title: category.title,
+                          ),
+                        ),
+                      ),
+                    if (parentTitle != null && parentTitle!.isNotEmpty)
+                      Positioned(
+                        left: 6,
+                        top: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: context.semanticColors.imageScrimSoft,
+                            borderRadius: AppRadius.pill(16),
+                          ),
+                          child: Text(
+                            parentTitle!,
+                            style: TextStyle(
+                              color: context.onImageColor,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Flexible(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (category.parentKey?.isNotEmpty ?? false)
+                    Icon(
+                      Icons.subdirectory_arrow_right,
+                      size: 16,
+                      color: context.secondaryTextColor,
+                    ),
+                  Flexible(
+                    child: Text(
+                      category.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.cardTitle(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

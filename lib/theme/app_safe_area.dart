@@ -11,5 +11,5 @@ double bottomContentInset(
 /// Bottom inset for top-level tab views hosted above the floating pill tab bar.
 double floatingTabBarBottomInset(
   BuildContext context, {
-  double extraSpacing = 96,
+  double extraSpacing = 112,
 }) => MediaQuery.viewPaddingOf(context).bottom + extraSpacing;

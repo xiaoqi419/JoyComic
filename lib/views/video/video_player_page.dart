@@ -25,6 +25,7 @@ import '../../network/jm/jm_video_adapter.dart';
 import '../../network/maccms/maccms_video_network.dart';
 import '../../network/res.dart';
 import '../../network/video/video_source_models.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import 'hls_quality.dart';
@@ -927,13 +928,6 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
               title: Text(baseTitle.isEmpty ? '影视播放' : baseTitle),
               backgroundColor: semantic.readerCanvas,
               foregroundColor: semantic.readerControlForeground,
-              actions: <Widget>[
-                IconButton(
-                  tooltip: '浏览器打开',
-                  onPressed: _openExternal,
-                  icon: const Icon(Icons.open_in_browser),
-                ),
-              ],
             ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -993,8 +987,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
                           ),
                         Center(
                           child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: semantic.readerControlForeground
+                                  .withValues(alpha: 0.78),
+                              minimumSize: const Size(0, 44),
+                            ),
                             onPressed: _openExternal,
-                            icon: const Icon(Icons.open_in_new),
+                            icon: const Icon(Icons.open_in_new, size: 17),
                             label: const Text('浏览器打开'),
                           ),
                         ),
@@ -1086,28 +1085,61 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
 
   Widget _buildQualitySelector() {
     final selectedLabel = _currentQualityLabel;
+    final foreground = context.semanticColors.readerControlForeground;
     return Align(
       alignment: Alignment.centerRight,
-      child: PopupMenuButton<String>(
-        tooltip: '选择清晰度',
-        onSelected: _selectQuality,
-        itemBuilder: (context) => <PopupMenuEntry<String>>[
-          const PopupMenuItem<String>(value: '', child: Text('自动')),
-          ..._qualityVariants.map(
-            (variant) => PopupMenuItem<String>(
-              value: variant.uri.toString(),
-              child: Text(variant.label),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.xs,
+          AppSpacing.md,
+          0,
+        ),
+        child: PopupMenuButton<String>(
+          tooltip: '选择清晰度',
+          onSelected: (value) {
+            HapticFeedback.selectionClick();
+            _selectQuality(value);
+          },
+          itemBuilder: (context) => <PopupMenuEntry<String>>[
+            const PopupMenuItem<String>(value: '', child: Text('自动')),
+            ..._qualityVariants.map(
+              (variant) => PopupMenuItem<String>(
+                value: variant.uri.toString(),
+                child: Text(variant.label),
+              ),
             ),
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text('清晰度：$selectedLabel'),
-              const Icon(Icons.arrow_drop_down),
-            ],
+          ],
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: foreground.withValues(alpha: 0.12),
+              borderRadius: AppRadius.pill(36),
+              border: Border.all(
+                color: foreground.withValues(alpha: 0.18),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  '清晰度：$selectedLabel',
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.arrow_drop_down_rounded,
+                  size: 18,
+                  color: foreground.withValues(alpha: 0.85),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1118,35 +1150,42 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (_qualityVariants.length < 2) return;
     showModalBottomSheet<void>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ListTile(
-              title: const Text('自动'),
-              trailing: _selectedQualityUri == null
-                  ? const Icon(Icons.check_rounded)
-                  : null,
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _selectQuality('');
-              },
-            ),
-            ..._qualityVariants.map(
-              (variant) => ListTile(
-                title: Text(variant.label),
-                trailing: _selectedQualityUri == variant.uri
-                    ? const Icon(Icons.check_rounded)
+      backgroundColor: context.surfaceColor,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final primary = sheetContext.colorScheme.primary;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                title: const Text('自动'),
+                trailing: _selectedQualityUri == null
+                    ? Icon(Icons.check_rounded, color: primary)
                     : null,
                 onTap: () {
+                  HapticFeedback.selectionClick();
                   Navigator.of(sheetContext).pop();
-                  _selectQuality(variant.uri.toString());
+                  _selectQuality('');
                 },
               ),
-            ),
-          ],
-        ),
-      ),
+              ..._qualityVariants.map(
+                (variant) => ListTile(
+                  title: Text(variant.label),
+                  trailing: _selectedQualityUri == variant.uri
+                      ? Icon(Icons.check_rounded, color: primary)
+                      : null,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(sheetContext).pop();
+                    _selectQuality(variant.uri.toString());
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1154,25 +1193,31 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (_lines.length <= 1) return;
     showModalBottomSheet<void>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: List<Widget>.generate(_lines.length, (index) {
-            final line = _lines[index];
-            return ListTile(
-              title: Text(line.name),
-              subtitle: Text('共 ${line.episodes.length} 集'),
-              trailing: index == _selectedLineIndex
-                  ? const Icon(Icons.check_rounded)
-                  : null,
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _switchLine(index);
-              },
-            );
-          }),
-        ),
-      ),
+      backgroundColor: context.surfaceColor,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final primary = sheetContext.colorScheme.primary;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: List<Widget>.generate(_lines.length, (index) {
+              final line = _lines[index];
+              return ListTile(
+                title: Text(line.name),
+                subtitle: Text('共 ${line.episodes.length} 集'),
+                trailing: index == _selectedLineIndex
+                    ? Icon(Icons.check_rounded, color: primary)
+                    : null,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.of(sheetContext).pop();
+                  _switchLine(index);
+                },
+              );
+            }),
+          ),
+        );
+      },
     );
   }
 
@@ -1181,39 +1226,87 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (episodes.length <= 1) return;
     showModalBottomSheet<void>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        child: GridView.builder(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          shrinkWrap: true,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
-            childAspectRatio: 2.6,
-          ),
-          itemCount: episodes.length,
-          itemBuilder: (_, index) {
-            final selected = index == _selectedEpisodeIndex;
-            return OutlinedButton(
-              onPressed: () {
-                Navigator.of(sheetContext).pop();
-                _switchSelection(
-                  lineIndex: _selectedLineIndex,
-                  episodeIndex: index,
-                );
-              },
-              child: Text(
-                episodes[index].name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+      backgroundColor: context.surfaceColor,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final scheme = sheetContext.colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              0,
+              AppSpacing.md,
+              AppSpacing.md,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '选集（共 ${episodes.length} 集）',
+                  style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
-      ),
+                const SizedBox(height: AppSpacing.sm),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                          childAspectRatio: 2.5,
+                        ),
+                    itemCount: episodes.length,
+                    itemBuilder: (_, index) {
+                      final selected = index == _selectedEpisodeIndex;
+                      return OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: selected
+                              ? scheme.primaryContainer
+                              : null,
+                          foregroundColor: selected
+                              ? scheme.onPrimaryContainer
+                              : sheetContext.primaryTextColor,
+                          side: BorderSide(
+                            color: selected
+                                ? scheme.primary
+                                : sheetContext.borderColor,
+                            width: selected ? 1.2 : 0.8,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          Navigator.of(sheetContext).pop();
+                          _switchSelection(
+                            lineIndex: _selectedLineIndex,
+                            episodeIndex: index,
+                          );
+                        },
+                        child: Text(
+                          episodes[index].name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
@@ -23,6 +24,7 @@ import '../../theme/app_typography.dart';
 import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
+import '../common/widgets/loading_grid.dart';
 import '../detail/detail_navigation.dart';
 
 List<ComicSource> _defaultSourcesProvider() => ComicSource.sources;
@@ -566,85 +568,114 @@ class _FavoritesPageState extends State<FavoritesPage>
               count: visibleItems.length,
               loading: _loading,
               manageMode: _manageMode,
-              onToggleManage: () => setState(() => _manageMode = !_manageMode),
+              onToggleManage: () {
+                HapticFeedback.selectionClick();
+                setState(() => _manageMode = !_manageMode);
+              },
               onRefresh: _loadFavorites,
             ),
-            _ScopeSegmentBar(
-              current: _scope,
-              onChanged: (scope) => setState(() => _scope = scope),
-            ),
-            if (_sourceKeys.isNotEmpty)
-              _SourceFilterBar(
-                sourceKeys: _sourceKeys,
-                sourceName: _sourceName,
-                current: _filterSource,
-                onChanged: (source) => setState(() => _filterSource = source),
-              ),
-            _FolderFilterBar(
-              folders: _folders,
-              current: _filterFolder,
-              onChanged: (folder) => setState(() => _filterFolder = folder),
-              onCreateFolder: _createFolderDialog,
-            ),
-            if (loggedOutSources.isNotEmpty)
-              _LoginHint(
-                sourceNames: loggedOutSources
-                    .map((source) => source.name)
-                    .join('、'),
-                onLogin: loginSource == null
-                    ? null
-                    : () => context.push('/login?source=${loginSource.key}'),
-              ),
-            if (_failedSources.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.xs,
-                  AppSpacing.md,
-                  0,
-                ),
-                child: Text(
-                  '${_failedSources.map(_sourceName).join('、')} 同步失败，已显示本地收藏',
-                  style: TextStyle(
-                    color: context.tertiaryTextColor,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
             Expanded(
-              child: _loading && visibleItems.isEmpty
-                  ? Center(
-                      child: CircularProgressIndicator(
-                        color: context.colorScheme.primary,
-                        strokeWidth: 2.5,
+              child: EasyRefresh(
+                header: const CupertinoHeader(),
+                onRefresh: _loadFavorites,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _ScopeSegmentBar(
+                        current: _scope,
+                        onChanged: (scope) {
+                          if (scope != _scope) HapticFeedback.selectionClick();
+                          setState(() => _scope = scope);
+                        },
                       ),
-                    )
-                  : visibleItems.isEmpty
-                  ? EasyRefresh(
-                      header: const CupertinoHeader(),
-                      onRefresh: _loadFavorites,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: const [
-                          SizedBox(height: 120),
-                          EmptyState(
+                    ),
+                    if (_sourceKeys.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: _SourceFilterBar(
+                          sourceKeys: _sourceKeys,
+                          sourceName: _sourceName,
+                          current: _filterSource,
+                          onChanged: (source) {
+                            if (source != _filterSource) {
+                              HapticFeedback.selectionClick();
+                            }
+                            setState(() => _filterSource = source);
+                          },
+                        ),
+                      ),
+                    SliverToBoxAdapter(
+                      child: _FolderFilterBar(
+                        folders: _folders,
+                        current: _filterFolder,
+                        onChanged: (folder) {
+                          if (folder != _filterFolder) {
+                            HapticFeedback.selectionClick();
+                          }
+                          setState(() => _filterFolder = folder);
+                        },
+                        onCreateFolder: _createFolderDialog,
+                      ),
+                    ),
+                    if (loggedOutSources.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: _LoginHint(
+                          sourceNames: loggedOutSources
+                              .map((source) => source.name)
+                              .join('、'),
+                          onLogin: loginSource == null
+                              ? null
+                              : () => context.push(
+                                  '/login?source=${loginSource.key}',
+                                ),
+                        ),
+                      ),
+                    if (_failedSources.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.xs,
+                            AppSpacing.md,
+                            0,
+                          ),
+                          child: Text(
+                            '${_failedSources.map(_sourceName).join('、')} 同步失败，已显示本地收藏',
+                            style: TextStyle(
+                              color: context.tertiaryTextColor,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_loading && visibleItems.isEmpty)
+                      const SliverToBoxAdapter(
+                        child: LoadingListSkeleton(shrinkWrap: true),
+                      )
+                    else if (visibleItems.isEmpty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: EmptyState(
                             icon: Icons.favorite_border_rounded,
                             title: '还没有收藏',
                             subtitle: '在详情页点收藏，作品会出现在这里',
                           ),
-                        ],
+                        ),
+                      )
+                    else
+                      _FavoritesHairlineSliverList(
+                        items: visibleItems,
+                        manageMode: _manageMode,
+                        sourceName: _sourceName,
+                        onOpen: _openDetail,
+                        onRemove: _removeFavorite,
+                        onMoveFolder: _showMoveFolderSheet,
+                        busyItems: _busyFavorites,
                       ),
-                    )
-                  : _FavoritesHairlineList(
-                      items: visibleItems,
-                      manageMode: _manageMode,
-                      sourceName: _sourceName,
-                      onRefresh: _loadFavorites,
-                      onOpen: _openDetail,
-                      onRemove: _removeFavorite,
-                      onMoveFolder: _showMoveFolderSheet,
-                      busyItems: _busyFavorites,
-                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -693,28 +724,38 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          InkWell(
-            key: const Key('favorites-manage-toggle'),
-            onTap: onToggleManage,
-            borderRadius: AppRadius.pill(28),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: manageMode
-                    ? scheme.primaryContainer
-                    : context.elevatedSurfaceColor,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Center(
+              child: InkWell(
+                key: const Key('favorites-manage-toggle'),
+                onTap: onToggleManage,
                 borderRadius: AppRadius.pill(28),
-                border: Border.all(
-                  color: manageMode
-                      ? scheme.primary.withValues(alpha: 0.3)
-                      : context.hairlineBorderColor,
-                ),
-              ),
-              child: Text(
-                manageMode ? '完成' : '左滑 / 管理',
-                style: AppTypography.meta(context).copyWith(
-                  color: manageMode ? scheme.primary : context.primaryTextColor,
-                  fontWeight: FontWeight.w600,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: manageMode
+                        ? scheme.primaryContainer
+                        : context.elevatedSurfaceColor,
+                    borderRadius: AppRadius.pill(28),
+                    border: Border.all(
+                      color: manageMode
+                          ? scheme.primary.withValues(alpha: 0.3)
+                          : context.hairlineBorderColor,
+                    ),
+                  ),
+                  child: Text(
+                    manageMode ? '完成' : '管理',
+                    style: AppTypography.meta(context).copyWith(
+                      color: manageMode
+                          ? scheme.primary
+                          : context.primaryTextColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -987,12 +1028,11 @@ class _LoginHint extends StatelessWidget {
   }
 }
 
-class _FavoritesHairlineList extends StatelessWidget {
-  const _FavoritesHairlineList({
+class _FavoritesHairlineSliverList extends StatelessWidget {
+  const _FavoritesHairlineSliverList({
     required this.items,
     required this.manageMode,
     required this.sourceName,
-    required this.onRefresh,
     required this.onOpen,
     required this.onRemove,
     required this.onMoveFolder,
@@ -1002,7 +1042,6 @@ class _FavoritesHairlineList extends StatelessWidget {
   final List<FavoriteLibraryItem> items;
   final bool manageMode;
   final String Function(String) sourceName;
-  final Future<void> Function() onRefresh;
   final ValueChanged<FavoriteLibraryItem> onOpen;
   final ValueChanged<FavoriteLibraryItem> onRemove;
   final ValueChanged<FavoriteLibraryItem> onMoveFolder;
@@ -1019,17 +1058,14 @@ class _FavoritesHairlineList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    return EasyRefresh(
-      header: const CupertinoHeader(),
-      onRefresh: onRefresh,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.xs,
-          AppSpacing.md,
-          floatingTabBarBottomInset(context),
-        ),
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.md,
+        floatingTabBarBottomInset(context),
+      ),
+      sliver: SliverList.builder(
         itemCount: items.length,
         itemBuilder: (context, index) {
           final item = items[index];

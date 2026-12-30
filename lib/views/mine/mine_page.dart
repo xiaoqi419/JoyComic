@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
@@ -18,6 +19,7 @@ import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/widgets/tactile_press.dart';
 import '../common/source_account_profile.dart';
 
 typedef MineStatsLoader = MineStats Function();
@@ -246,7 +248,7 @@ class _MinePageState extends State<MinePage> with AutomaticKeepAliveClientMixin 
                 ),
               ),
             ),
-            SizedBox(height: floatingTabBarBottomInset(context, extraSpacing: 76)),
+            SizedBox(height: floatingTabBarBottomInset(context)),
           ],
         ),
       ),
@@ -365,63 +367,68 @@ class _AccountContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-    child: Material(
-      color: context.surfaceColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.brCard,
-        side: BorderSide(color: context.hairlineBorderColor),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: context.colorScheme.primaryContainer,
-                  border: Border.all(
-                    color: context.hairlineBorderColor,
-                    width: 1.5,
+    child: TactilePress(
+      child: Material(
+        color: context.surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.brCard,
+          side: BorderSide(color: context.hairlineBorderColor),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              children: [
+                Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: context.colorScheme.primaryContainer,
+                    border: Border.all(
+                      color: context.hairlineBorderColor,
+                      width: 1.5,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: avatar,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.section(
+                          context,
+                        ).copyWith(fontSize: 17.5),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.subtitle(
+                          context,
+                        ).copyWith(fontSize: 12.5),
+                      ),
+                    ],
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: avatar,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.section(
-                        context,
-                      ).copyWith(fontSize: 17.5),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.subtitle(
-                        context,
-                      ).copyWith(fontSize: 12.5),
-                    ),
-                  ],
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: context.tertiaryTextColor,
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: context.tertiaryTextColor,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -495,7 +502,10 @@ class _StatCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Expanded(
     child: InkWell(
-      onTap: onTap,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
         child: Column(

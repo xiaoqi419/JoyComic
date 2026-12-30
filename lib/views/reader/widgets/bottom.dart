@@ -4,6 +4,7 @@ library;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../../theme/app_gradients.dart';
@@ -36,10 +37,13 @@ class _ReaderBottomState extends State<ReaderBottom> {
 
     return AnimatedPositioned(
       duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       bottom: showToolbar ? 0 : -260,
       left: 0,
       right: 0,
-      child: Container(
+      child: IgnorePointer(
+        ignoring: !showToolbar,
+        child: Container(
         key: const Key('reader-bottom-scrim'),
         padding: EdgeInsets.fromLTRB(
           AppSpacing.md,
@@ -138,24 +142,38 @@ class _ReaderBottomState extends State<ReaderBottom> {
                               selected: readMode.isVertical,
                               accent: accent,
                               foreground: foreground,
-                              onTap: () =>
-                                  context.reader.readMode = ReadMode.vertical,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                context.reader.readMode = ReadMode.vertical;
+                              },
                             ),
                             _ModeQuickPill(
-                              label: '日漫',
-                              selected: readMode == ReadMode.rightToLeft,
+                              label: readMode == ReadMode.leftToRight
+                                  ? '左翻'
+                                  : '日漫',
+                              selected:
+                                  readMode == ReadMode.rightToLeft ||
+                                  readMode == ReadMode.leftToRight,
                               accent: accent,
                               foreground: foreground,
-                              onTap: () => context.reader.readMode =
-                                  ReadMode.rightToLeft,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                context.reader.readMode =
+                                    readMode == ReadMode.rightToLeft
+                                    ? ReadMode.leftToRight
+                                    : ReadMode.rightToLeft;
+                              },
                             ),
                             _ModeQuickPill(
                               label: '双页',
                               selected: readMode.isDoublePage,
                               accent: accent,
                               foreground: foreground,
-                              onTap: () => context.reader.readMode =
-                                  ReadMode.doubleLeftToRight,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                context.reader.readMode =
+                                    ReadMode.doubleLeftToRight;
+                              },
                             ),
                           ],
                         ),
@@ -187,6 +205,7 @@ class _ReaderBottomState extends State<ReaderBottom> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -194,6 +213,8 @@ class _ReaderBottomState extends State<ReaderBottom> {
   void _showReadModePicker(BuildContext context, ReadMode current) {
     showModalBottomSheet(
       context: context,
+      backgroundColor: context.surfaceColor,
+      showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -207,8 +228,14 @@ class _ReaderBottomState extends State<ReaderBottom> {
                     : Icons.chevron_right,
               ),
               title: Text(mode.displayName),
-              trailing: mode == current ? const Icon(Icons.check) : null,
+              trailing: mode == current
+                  ? Icon(
+                      Icons.check_rounded,
+                      color: Theme.of(sheetContext).colorScheme.primary,
+                    )
+                  : null,
               onTap: () {
+                HapticFeedback.selectionClick();
                 context.reader.readMode = mode;
                 Navigator.pop(sheetContext);
               },
@@ -236,10 +263,17 @@ class _ChapterStepPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: enabled ? onTap : null,
+      onTap: enabled
+          ? () {
+              HapticFeedback.selectionClick();
+              onTap();
+            }
+          : null,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        constraints: const BoxConstraints(minHeight: 36),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
           color: foreground.withValues(alpha: enabled ? 0.12 : 0.05),
           borderRadius: BorderRadius.circular(10),
@@ -275,19 +309,22 @@ class _ModeQuickPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        constraints: const BoxConstraints(minHeight: 34),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? accent : foreground.withValues(alpha: 0),
-          borderRadius: AppRadius.pill(24),
+          borderRadius: AppRadius.pill(28),
         ),
         child: Text(
           label,
           style: TextStyle(
             color: foreground,
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
           ),
         ),
@@ -317,7 +354,10 @@ class _ActionButton extends StatelessWidget {
         size: 20,
       ),
       tooltip: tooltip,
-      onPressed: onTap,
+      onPressed: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
     );
   }
 }

@@ -99,7 +99,7 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     imageScrimClear: Color(0x00000000),
     readerScrimStrong: Color(0xB3000000),
     readerControlForeground: Color(0xFFFFFFFF),
-    readerCanvas: Color(0xFF000000),
+    readerCanvas: Color(0xFF0A0B0E),
     shimmerBase: Color(0xFF1B1E26),
     shimmerHighlight: Color(0xFF262B36),
   );

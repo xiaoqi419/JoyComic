@@ -9,6 +9,7 @@ library;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../foundation/app_update_checker.dart';
@@ -89,6 +90,7 @@ class _MainScaffoldState extends State<MainScaffold> {
   ];
 
   void _openSearch() {
+    HapticFeedback.selectionClick();
     context.push('/search');
   }
 
@@ -118,10 +120,13 @@ class _MainScaffoldState extends State<MainScaffold> {
               child: _AdaptiveLiquidTabBar(
                 tabs: _tabs,
                 index: _index,
-                onTap: (i) => setState(() {
-                  _index = i;
-                  _activatedTabs.add(i);
-                }),
+                onTap: (i) {
+                  if (i != _index) HapticFeedback.selectionClick();
+                  setState(() {
+                    _index = i;
+                    _activatedTabs.add(i);
+                  });
+                },
                 onSearchTap: _openSearch,
               ),
             ),

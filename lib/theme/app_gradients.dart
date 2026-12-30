@@ -20,7 +20,12 @@ class AppGradients {
       LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [colors.imageScrimSoft, colors.imageScrimClear],
+        colors: [
+          colors.imageScrimStrong.withValues(alpha: 0.72),
+          colors.imageScrimSoft.withValues(alpha: 0.45),
+          colors.imageScrimClear,
+        ],
+        stops: const [0.0, 0.56, 1.0],
       );
 
   static LinearGradient readerScrimTop(AppSemanticColors colors) =>

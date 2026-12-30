@@ -13,6 +13,7 @@ import '../../../theme/app_radius.dart';
 import '../../../theme/app_shadows.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../theme/app_typography.dart';
+import '../../../theme/widgets/tactile_press.dart';
 import 'comic_cover.dart';
 
 class ComicCard extends StatelessWidget {
@@ -155,64 +156,66 @@ class _Poster extends StatelessWidget {
     final lines = titleMaxLines.clamp(1, 3);
     // Fixed title slot so mixed one/two-line titles keep a stable card height.
     final titleSlotHeight = lines == 1 ? 18.0 : 36.0;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.brMd,
-      child: SizedBox(
-        width: width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
-              children: [
-                ComicCover(url: coverUrl, width: width, headers: headers),
-                if (sourceKey != null)
-                  Positioned(
-                    left: 6,
-                    top: 6,
-                    child: _SourceBadge(sourceKey: sourceKey!),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            SizedBox(
-              height: titleSlotHeight,
-              child: Text(
-                title,
-                maxLines: lines,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.cardTitle(context),
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                subtitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.cardMeta(context),
-              ),
-            ] else if (rating != null) ...[
-              const SizedBox(height: 2),
-              Row(
+    return TactilePress(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.brMd,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
                 children: [
-                  Icon(
-                    Icons.star_rounded,
-                    size: 13,
-                    color: context.ratingColor,
-                  ),
-                  const SizedBox(width: 2),
-                  Text(
-                    rating!.toStringAsFixed(1),
-                    style: AppTypography.cardMeta(context).copyWith(
-                      color: context.ratingColor,
-                      fontWeight: FontWeight.w700,
+                  ComicCover(url: coverUrl, width: width, headers: headers),
+                  if (sourceKey != null)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: _SourceBadge(sourceKey: sourceKey!),
                     ),
-                  ),
                 ],
               ),
+              const SizedBox(height: AppSpacing.xs),
+              SizedBox(
+                height: titleSlotHeight,
+                child: Text(
+                  title,
+                  maxLines: lines,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.cardTitle(context),
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.cardMeta(context),
+                ),
+              ] else if (rating != null) ...[
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.star_rounded,
+                      size: 13,
+                      color: context.ratingColor,
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      rating!.toStringAsFixed(1),
+                      style: AppTypography.cardMeta(context).copyWith(
+                        color: context.ratingColor,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -246,77 +249,79 @@ class _Horizontal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.brCard,
-      child: Container(
-        width: width,
-        decoration: BoxDecoration(
-          color: context.surfaceColor,
-          borderRadius: AppRadius.brCard,
-          border: Border.all(color: context.hairlineBorderColor),
-          boxShadow: AppShadows.card,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Row(
-          children: [
-            Stack(
-              children: [
-                ComicCover(
-                  url: coverUrl,
-                  width: 92,
-                  aspectRatio: 3 / 4,
-                  radius: 0,
-                  elevation: false,
-                  border: false,
-                  headers: headers,
-                ),
-                if (sourceKey != null)
-                  Positioned(
-                    left: 6,
-                    top: 6,
-                    child: _SourceBadge(sourceKey: sourceKey!),
+    return TactilePress(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.brCard,
+        child: Container(
+          width: width,
+          decoration: BoxDecoration(
+            color: context.surfaceColor,
+            borderRadius: AppRadius.brCard,
+            border: Border.all(color: context.hairlineBorderColor),
+            boxShadow: AppShadows.card,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: [
+              Stack(
+                children: [
+                  ComicCover(
+                    url: coverUrl,
+                    width: 92,
+                    aspectRatio: 3 / 4,
+                    radius: 0,
+                    elevation: false,
+                    border: false,
+                    headers: headers,
                   ),
-              ],
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.cardTitle(context),
+                  if (sourceKey != null)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: _SourceBadge(sourceKey: sourceKey!),
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 4),
+                ],
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle!,
-                        maxLines: 1,
+                        title,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.cardMeta(context),
+                        style: AppTypography.cardTitle(context),
                       ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.cardMeta(context),
+                        ),
+                      ],
+                      if (tags?.isNotEmpty == true) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: tags!
+                              .take(3)
+                              .map((tag) => _miniTag(context, tag))
+                              .toList(),
+                        ),
+                      ],
                     ],
-                    if (tags?.isNotEmpty == true) ...[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: tags!
-                            .take(3)
-                            .map((tag) => _miniTag(context, tag))
-                            .toList(),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -366,32 +371,34 @@ class _Grid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.brMd,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
-            children: [
-              ComicCover(url: coverUrl, width: width, headers: headers),
-              if (sourceKey != null)
-                Positioned(
-                  left: 6,
-                  top: 6,
-                  child: _SourceBadge(sourceKey: sourceKey!),
-                ),
-              if (badge != null) Positioned(top: 8, right: 8, child: badge!),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.chapterName(context),
-          ),
-        ],
+    return TactilePress(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.brMd,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                ComicCover(url: coverUrl, width: width, headers: headers),
+                if (sourceKey != null)
+                  Positioned(
+                    left: 6,
+                    top: 6,
+                    child: _SourceBadge(sourceKey: sourceKey!),
+                  ),
+                if (badge != null) Positioned(top: 8, right: 8, child: badge!),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.chapterName(context),
+            ),
+          ],
+        ),
       ),
     );
   }

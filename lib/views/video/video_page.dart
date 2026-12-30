@@ -2,8 +2,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 import '../../network/jm/jm_headers.dart';
 import '../../network/jm/jm_network.dart';
@@ -16,6 +18,8 @@ import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/widgets/tactile_press.dart';
+import '../common/widgets/empty_state.dart';
 
 typedef JmVideoLoader =
     Future<Res<({List<JmVideoItem> items, int total})>> Function({
@@ -367,8 +371,8 @@ class _VideoPageState extends State<VideoPage> {
                         Text('影视', style: AppTypography.section(context)),
                         Text(
                           _source == VideoSourceType.picacg
-                              ? '哔咔动漫 · MacCMS 全分类免鉴权'
-                              : '即时签发 HLS 播放链路',
+                              ? '哔咔动漫 · 全分类直连'
+                              : '多线路高清播放',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.meta(context).copyWith(
@@ -382,7 +386,7 @@ class _VideoPageState extends State<VideoPage> {
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
                       color: context.elevatedSurfaceColor,
-                      borderRadius: AppRadius.pill(28),
+                      borderRadius: AppRadius.pill(36),
                       border: Border.all(
                         color: context.hairlineBorderColor,
                         width: 0.6,
@@ -394,23 +398,29 @@ class _VideoPageState extends State<VideoPage> {
                         final selected = src == _source;
                         return GestureDetector(
                           key: ValueKey<String>('video-source-${src.key}'),
-                          onTap: () => _selectSource(src),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            _selectSource(src);
+                          },
                           child: AnimatedContainer(
                             duration: AppMotion.quick,
+                            constraints: const BoxConstraints(minHeight: 34),
+                            alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 5,
+                              horizontal: 12,
+                              vertical: 7,
                             ),
                             decoration: BoxDecoration(
                               color: selected
                                   ? scheme.primary
                                   : Colors.transparent,
-                              borderRadius: AppRadius.pill(24),
+                              borderRadius: AppRadius.pill(30),
                             ),
                             child: Text(
                               src.label,
                               style: AppTypography.meta(context).copyWith(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: selected
                                     ? scheme.onPrimary
@@ -499,7 +509,11 @@ class _VideoPageState extends State<VideoPage> {
                     itemBuilder: (context, index) {
                       final selected = index == _jmTabIndex;
                       return GestureDetector(
-                        onTap: () => _selectJmTab(index),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _selectJmTab(index);
+                        },
                         child: AnimatedContainer(
                           duration: AppMotion.quick,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -622,18 +636,21 @@ class _VideoPageState extends State<VideoPage> {
                       TextButton.icon(
                         key: const Key('maccms-all-categories-btn'),
                         style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
+                          minimumSize: const Size(0, 38),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
+                            horizontal: 10,
+                            vertical: 8,
                           ),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: _showAllMacCmsCategoriesSheet,
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          _showAllMacCmsCategoriesSheet();
+                        },
                         icon: const Icon(Icons.tune_rounded, size: 15),
                         label: Text(
                           '分类(${_macCmsCategories.length})',
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ),
                   ],
@@ -682,27 +699,25 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) {
+      return _VideoLoadingSkeleton(bottomInset: bottomContentInset(context));
+    }
     if (_error != null && _items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(_error!),
-            TextButton(onPressed: _reload, child: const Text('重试')),
-          ],
-        ),
+      return EmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: '加载失败',
+        subtitle: _error,
+        actionLabel: '重试',
+        onAction: _reload,
       );
     }
     if (_items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Text('暂无内容'),
-            TextButton(onPressed: _reload, child: const Text('刷新')),
-          ],
-        ),
+      return EmptyState(
+        icon: Icons.movie_filter_outlined,
+        title: '暂无影视内容',
+        subtitle: '换个分类或关键词试试',
+        actionLabel: '刷新',
+        onAction: _reload,
       );
     }
     final activeJmType = _jmTabs[_jmTabIndex].type;
@@ -790,91 +805,161 @@ class _VideoCard extends StatelessWidget {
         ? item.remarks
         : (item.videoType.isNotEmpty ? item.videoType : 'HLS');
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.brMd,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          ClipRRect(
-            borderRadius: AppRadius.brMd,
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  item.coverUrl.isEmpty
-                      ? ColoredBox(
-                          color: context.elevatedSurfaceColor,
-                          child: Icon(
-                            Icons.movie_outlined,
-                            color: context.tertiaryTextColor,
-                          ),
-                        )
-                      : Image.network(
-                          item.coverUrl,
-                          headers: item.source == VideoSourceType.jm
-                              ? imageHeaders()
-                              : null,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => ColoredBox(
+    return TactilePress(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.brMd,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: AppRadius.brMd,
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    item.coverUrl.isEmpty
+                        ? ColoredBox(
                             color: context.elevatedSurfaceColor,
                             child: Icon(
-                              Icons.broken_image_outlined,
+                              Icons.movie_outlined,
                               color: context.tertiaryTextColor,
                             ),
+                          )
+                        : Image.network(
+                            item.coverUrl,
+                            headers: item.source == VideoSourceType.jm
+                                ? imageHeaders()
+                                : null,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => ColoredBox(
+                              color: context.elevatedSurfaceColor,
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                color: context.tertiaryTextColor,
+                              ),
+                            ),
                           ),
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 120),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
                         ),
-                  Positioned(
-                    right: 6,
-                    bottom: 6,
-                    child: Container(
-                      constraints: const BoxConstraints(maxWidth: 120),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.semanticColors.imageScrimSoft,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        badgeText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(context).copyWith(
-                          fontSize: 10,
-                          color: context.onImageColor,
-                          fontWeight: FontWeight.w600,
+                        decoration: BoxDecoration(
+                          color: context.semanticColors.imageScrimSoft,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          badgeText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.meta(context).copyWith(
+                            fontSize: 10,
+                            color: context.onImageColor,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            item.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.cardTitle(context).copyWith(fontSize: 12.5),
-          ),
-          if (item.subtitle.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                item.subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.meta(context).copyWith(
-                  fontSize: 11,
-                  color: context.tertiaryTextColor,
+                  ],
                 ),
               ),
             ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              item.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.cardTitle(context).copyWith(fontSize: 12.5),
+            ),
+            if (item.subtitle.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  item.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.meta(context).copyWith(
+                    fontSize: 11,
+                    color: context.tertiaryTextColor,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VideoLoadingSkeleton extends StatelessWidget {
+  const _VideoLoadingSkeleton({required this.bottomInset});
+
+  final double bottomInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    return Skeletonizer(
+      enabled: true,
+      effect: ShimmerEffect(
+        baseColor: semantic.shimmerBase,
+        highlightColor: semantic.shimmerHighlight,
+      ),
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          bottomInset,
+        ),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: AppSpacing.sm,
+          mainAxisSpacing: AppSpacing.md,
+          childAspectRatio: 1.02,
+        ),
+        itemCount: 8,
+        itemBuilder: (_, __) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: semantic.shimmerBase,
+                  borderRadius: AppRadius.brMd,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              height: 12,
+              decoration: BoxDecoration(
+                color: semantic.shimmerBase,
+                borderRadius: AppRadius.brSm,
+              ),
+            ),
+            const SizedBox(height: 6),
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: 0.58,
+              child: Container(
+                height: 10,
+                decoration: BoxDecoration(
+                  color: semantic.shimmerBase,
+                  borderRadius: AppRadius.brSm,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

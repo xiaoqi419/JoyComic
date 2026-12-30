@@ -3,6 +3,7 @@ library;
 
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,7 @@ import '../../foundation/download_manager.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
+import '../../theme/widgets/tactile_press.dart';
 import '../common/utils/source_login_guard.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
@@ -116,13 +118,37 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
+  void _deleteWithUndo(ReadRecord record) {
+    HapticFeedback.selectionClick();
+    _controller.delete(record);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已删除「${record.title.isEmpty ? record.comic : record.title}」'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              _controller.helper.upsert(record);
+              _controller.load();
+            },
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final records = _controller.records;
     return Scaffold(
       backgroundColor: context.pageBackground,
       appBar: AppBar(
-        title: Text('阅读历史 ${records.length}'),
+        title: Text(
+          '阅读历史 ${records.length}',
+          style: const TextStyle(
+            fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+          ),
+        ),
         backgroundColor: context.pageBackground,
         actions: [
           IconButton(
@@ -158,7 +184,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     record: record,
                     onContinue: () => _continueReading(record),
                     onDetail: () => _openDetail(record),
-                    onDelete: () => _controller.delete(record),
+                    onDelete: () => _deleteWithUndo(record),
                   );
                 },
               ),
@@ -197,6 +223,10 @@ class _HistoryCard extends StatelessWidget {
         ? record.chapterId
         : '全本';
 
+    final double? progress = record.pageCount > 0
+        ? (currentPage / record.pageCount).clamp(0.0, 1.0)
+        : null;
+
     return Slidable(
       key: ValueKey('${record.source}:${record.comic}'),
       endActionPane: ActionPane(
@@ -210,7 +240,7 @@ class _HistoryCard extends StatelessWidget {
             icon: Icons.info_outline_rounded,
             label: '详情',
             borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(AppRadius.lg),
+              left: Radius.circular(AppRadius.card),
             ),
           ),
           SlidableAction(
@@ -220,88 +250,97 @@ class _HistoryCard extends StatelessWidget {
             icon: Icons.delete_outline_rounded,
             label: '删除',
             borderRadius: const BorderRadius.horizontal(
-              right: Radius.circular(AppRadius.lg),
+              right: Radius.circular(AppRadius.card),
             ),
           ),
         ],
       ),
-      child: Material(
-        color: context.surfaceColor,
-        borderRadius: AppRadius.brLg,
-        child: InkWell(
-          borderRadius: AppRadius.brLg,
-          onTap: onContinue,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ComicCover(
-                  url: record.cover,
-                  width: 72,
-                  radius: AppRadius.md,
-                  headers: headers,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        record.title.isEmpty ? record.comic : record.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: context.primaryTextColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$sourceName · $chapter',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: context.secondaryTextColor),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$pageText · ${_formatUpdatedAt(record.updatedAt)}',
-                        style: TextStyle(
-                          color: context.tertiaryTextColor,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: onContinue,
-                            icon: const Icon(
-                              Icons.play_arrow_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('继续阅读'),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: '查看详情',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: onDetail,
-                            icon: const Icon(Icons.info_outline_rounded),
-                          ),
-                          IconButton(
-                            tooltip: '删除历史',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: onDelete,
-                            icon: const Icon(Icons.delete_outline_rounded),
-                          ),
-                        ],
-                      ),
-                    ],
+      child: TactilePress(
+        child: Material(
+          color: context.surfaceColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.brCard,
+            side: BorderSide(color: context.hairlineBorderColor),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onContinue,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  ComicCover(
+                    url: record.cover,
+                    width: 68,
+                    radius: AppRadius.md,
+                    headers: headers,
                   ),
-                ),
-              ],
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          record.title.isEmpty ? record.comic : record.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            color: context.primaryTextColor,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '$sourceName · $chapter',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: context.secondaryTextColor,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        if (progress != null) ...[
+                          ClipRRect(
+                            borderRadius: AppRadius.pill(4),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 3,
+                              backgroundColor: context.elevatedSurfaceColor,
+                              color: context.colorScheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                        ],
+                        Text(
+                          '$pageText · ${_formatUpdatedAt(record.updatedAt)}',
+                          style: TextStyle(
+                            color: context.tertiaryTextColor,
+                            fontSize: 11.5,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xxs),
+                  IconButton(
+                    tooltip: '查看详情',
+                    onPressed: onDetail,
+                    icon: Icon(
+                      Icons.info_outline_rounded,
+                      size: 20,
+                      color: context.tertiaryTextColor,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

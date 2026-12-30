@@ -52,8 +52,16 @@ class AppTypography {
     color: context.tertiaryTextColor,
   );
 
-  static TextStyle statValue(BuildContext context) =>
-      _style(context, size: 22, weight: FontWeight.w800, height: 1.1);
+  static const List<FontFeature> _tabular = <FontFeature>[
+    FontFeature.tabularFigures(),
+  ];
+
+  static TextStyle statValue(BuildContext context) => _style(
+    context,
+    size: 22,
+    weight: FontWeight.w800,
+    height: 1.1,
+  ).copyWith(fontFeatures: _tabular);
 
   static TextStyle sectionAction(BuildContext context) => _style(
     context,
@@ -85,15 +93,19 @@ class AppTypography {
     color: context.secondaryTextColor,
   );
 
-  static TextStyle ratingNumber(BuildContext context) =>
-      _style(context, size: 26, weight: FontWeight.w800, height: 1);
+  static TextStyle ratingNumber(BuildContext context) => _style(
+    context,
+    size: 26,
+    weight: FontWeight.w800,
+    height: 1,
+  ).copyWith(fontFeatures: _tabular);
 
   static TextStyle ratingCount(BuildContext context) => _style(
     context,
     size: 11,
     weight: FontWeight.w400,
     color: context.tertiaryTextColor,
-  );
+  ).copyWith(fontFeatures: _tabular);
 
   static const TextStyle buttonMainTitle = TextStyle(
     fontSize: 16,
@@ -118,7 +130,7 @@ class AppTypography {
     size: 12,
     weight: FontWeight.w400,
     color: context.tertiaryTextColor,
-  );
+  ).copyWith(fontFeatures: _tabular);
 
   static TextStyle chapterName(BuildContext context) => _style(
     context,

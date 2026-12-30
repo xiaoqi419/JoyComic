@@ -132,6 +132,39 @@ class DetailLoadingSkeleton extends StatelessWidget {
                           ),
                       ],
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    Row(
+                      key: const ValueKey('detail-skeleton-actions'),
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: muted,
+                              borderRadius: AppRadius.pill(48),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: muted,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: muted,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: AppSpacing.sectionGap),
                     _Bone(width: 64, height: 18, color: muted),
                     const SizedBox(height: AppSpacing.sm),
