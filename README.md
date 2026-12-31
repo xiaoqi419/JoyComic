@@ -2,24 +2,24 @@
 
 <img src="assets/app.jpg" alt="JoyComic" width="120" height="120" />
 
-# JoyComic 2.0
+# JoyComic
 
-### 多源聚合 · iOS 原生漫画阅读与高清动漫客户端
+### 多源聚合 · iOS & Android 双端漫画阅读与高清动漫客户端
 
 [官方网站](https://joycomic.ojason.top) · [简体中文](README.md) · [English](README_EN.md)
 
-基于 Flutter 构建，**JoyComic 2.0** 全面升级 Liquid Glass 视觉体系，内置 6 大主流漫画源并支持自定义 JSON 规则扩展，集成高清动漫追番播放器、五模式漫画精读、离线下载防缺页校验、整章 PDF 导出与 WebDAV 跨设备云同步。纯 Dart / Flutter 实现，iOS 工程由云端 CI 自动生成。
+基于 Flutter 构建，**JoyComic** 采用 Liquid Glass 视觉体系并原生支持 **iOS 与 Android 双平台**，内置 6 大主流漫画源并支持自定义 JSON 规则扩展，集成高清动漫追番播放器、五模式漫画精读、离线下载防缺页校验、整章 PDF 导出与 WebDAV 跨设备云同步。
 
-🌐 **官方网站**：[https://joycomic.ojason.top](https://joycomic.ojason.top) · 💬 **交流社区**：[学AI，上 LINUX DO](https://linux.do) · 当前版本：`2.0.1`
+🌐 **官方网站**：[https://joycomic.ojason.top](https://joycomic.ojason.top) · 💬 **交流社区**：[学AI，上 LINUX DO](https://linux.do) · 当前版本：`2.1.0`
 
 [![Website](https://img.shields.io/badge/官网-joycomic.ojason.top-C93033?style=flat-square&logo=vercel&logoColor=white)](https://joycomic.ojason.top)
 [![LINUX DO](https://img.shields.io/badge/社区-LINUX%20DO-1E88E5?style=flat-square&logo=discourse&logoColor=white)](https://linux.do)
-[![Version](https://img.shields.io/badge/version-2.0.1-C93033?style=flat-square&logo=semver&logoColor=white)](https://github.com/xiaoqi419/JoyComic/releases)
+[![Version](https://img.shields.io/badge/version-2.1.0-C93033?style=flat-square&logo=semver&logoColor=white)](https://github.com/xiaoqi419/JoyComic/releases)
 [![Flutter](https://img.shields.io/badge/Flutter-3.32%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.10%2B-0175C2?style=flat-square&logo=dart&logoColor=white)](https://dart.dev)
-[![Platform](https://img.shields.io/badge/platform-iOS-000000?style=flat-square&logo=apple&logoColor=white)](#)
+[![Platform](https://img.shields.io/badge/platform-iOS%20%7C%20Android-000000?style=flat-square&logo=flutter&logoColor=white)](#下载安装)
 [![License](https://img.shields.io/badge/license-个人学习使用-9F7AEA?style=flat-square)](#声明)
-[![CI](https://img.shields.io/badge/CI-Codemagic-29B7AC?style=flat-square&logo=codemagic&logoColor=white)](https://codemagic.io)
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/xiaoqi419/JoyComic/actions)
 
 [![Downloads](https://img.shields.io/github/downloads/xiaoqi419/JoyComic/total?style=flat-square&logo=github&logoColor=white&label=downloads)](https://github.com/xiaoqi419/JoyComic/releases)
 [![Stars](https://img.shields.io/github/stars/xiaoqi419/JoyComic?style=flat-square&logo=githubstars&logoColor=white)](https://github.com/xiaoqi419/JoyComic/stargazers)
@@ -38,7 +38,7 @@
 
 ## ✨ 核心功能
 
-- **2.0 液态玻璃界面重塑**：全新适配浅色与深色双主题、底部悬浮毛玻璃导航栏与统一安全区交互，兼顾竖屏精读与横屏观影体验。
+- **液态玻璃界面与双端原生打磨**：全新适配浅色与深色双主题、底部悬浮毛玻璃导航栏、骨架屏加载与轻触觉反馈；Android 端额外适配全面屏 Edge-to-Edge、120Hz 高刷屏、自适应图标与系统返回手势。
 - **六大内置源 + 自定义扩展**：内置 **哔咔漫画 (PicACG)**、**禁漫天堂 (JM)**、**E-Hentai / ExHentai**、**Hitomi.la**、**绅士漫画**、**nHentai** 六大内容源，并支持导入声明式 JSON 规则扩展更多站点。
 - **全站内容发现**：聚合首页推荐、全量分类、热门排行、跨源统一搜索、以图搜图与相关作品推荐。
 - **作品详情与单图收藏**：完整作品简介、章节目录、云端与本地收藏、阅读器内单图精选收藏、评论点赞分享与精确阅读进度恢复。
@@ -72,11 +72,17 @@
 
 ## 📥 下载安装
 
-前往官方网站 **[joycomic.ojason.top](https://joycomic.ojason.top)** 查看产品介绍，或直接在 [Releases](https://github.com/xiaoqi419/JoyComic/releases) 页下载最新无签名 IPA 安装包。
+前往官方网站 **[joycomic.ojason.top](https://joycomic.ojason.top)** 查看产品介绍，或直接在 [Releases](https://github.com/xiaoqi419/JoyComic/releases) 页下载对应平台的最新安装包：
 
-> ⚠️ 当前发布包为 **未签名 IPA**，需配合签名或巨魔工具安装到真机：
-> 1. 推荐使用 [TrollStore](https://github.com/opa334/TrollStore)（巨魔商店，免签永久安装），或通过 [AltStore](https://altstore.io/) / [SideStore](https://sidestore.io/) / [Sideloadly](https://sideloadly.io/) 进行自签安装
-> 2. 或使用个人 Apple 开发者证书通过 `codesign` / Xcode 重签安装
+### Android（正式签名 APK，推荐）
+- 绝大多数现代安卓手机直接下载 **`joycomic-v*-arm64-v8a-signed.apk`** 即可安装；
+- 老旧 32 位安卓设备可下载 **`joycomic-v*-armeabi-v7a-signed.apk`**；
+- 固定包名 `top.ojason.joycomic` 并使用正式签名密钥，后续新版可直接覆盖升级，不丢收藏与历史记录。
+
+### iOS / iPadOS（未签名 IPA）
+- 下载 **`joycomic-unsigned.ipa`**，配合签名或巨魔工具安装到真机：
+  1. 推荐使用 [TrollStore](https://github.com/opa334/TrollStore)（巨魔商店，免签永久安装），或通过 [AltStore](https://altstore.io/) / [SideStore](https://sidestore.io/) / [Sideloadly](https://sideloadly.io/) 进行自签安装；
+  2. 或使用个人 Apple 开发者证书通过 `codesign` / Xcode 重签安装。
 
 ## 🔧 本地开发
 
@@ -84,7 +90,7 @@
 
 - Flutter `3.32.0` 或更高版本
 - Dart `3.10.0` 或更高版本
-- 构建 iOS 应用时需要 macOS 与 Xcode
+- 构建 Android 需要 JDK 17/21 与 Android SDK；构建 iOS 需要 macOS 与 Xcode
 
 ```shell
 flutter pub get
@@ -98,9 +104,16 @@ flutter run
 flutter analyze
 ```
 
-## 📦 构建 iOS
+## 📦 构建双端安装包
 
-本地 macOS 构建：
+本地构建 Android 分架构 Release APK（配置 `android/key.properties` 后自动启用正式签名，模板见 `android/key.properties.example`）：
+
+```shell
+flutter pub get
+flutter build apk --release --split-per-abi
+```
+
+本地 macOS 构建 iOS 无签名包：
 
 ```shell
 flutter create . --platforms=ios
@@ -109,11 +122,12 @@ dart run flutter_launcher_icons
 flutter build ios --release --no-codesign
 ```
 
-仓库中的 `codemagic.yaml` 提供无签名 IPA 构建流程，可在 Codemagic 连接仓库后运行 `Build IPA` 工作流。生成的 IPA 仍需使用合法证书签名后才能安装到 iOS 设备。
+仓库内置 GitHub Actions 双端自动构建流水线（`.github/workflows/build-android.yml` 与 `.github/workflows/build-ios.yml`），手动触发或推送 `v*` 标签即可自动产出已签名 Android APK 与未签名 iOS IPA。
 
 ## 📁 项目结构
 
 ```text
+android/          Android 工程、权限、混淆规则与自适应图标配置
 lib/
   comic_source/   多源契约、内置适配器与自定义规则引擎
   network/        API 请求、鉴权、DoH 解析与影视媒体链路
@@ -138,9 +152,8 @@ JoyComic 是独立原创项目，**不是任何仓库的 fork**，也未从下�
 - **[PicaComic](https://github.com/Pacalini/PicaComic)** — 多源契约架构、哔咔协议与网络层设计参考。该项目是 [wgh136/PicaComic](https://github.com/wgh136/PicaComic)（作者 [nyne](https://github.com/wgh136)）的维护分支，两者均为 MIT 许可。
 - **[haka_comic](https://github.com/raoxwup/haka_comic)** — 阅读器画布绘制路径、禁漫图片解扰与阅读交互参考。
 
-同时感谢以下项目与资源：
+同时感谢：
 
-- [霞鹜文楷 LXGW WenKai](https://github.com/lxgw/LxgwWenKai) — 内置字体
 - Flutter / Dart 官方框架与生态
 
 ## 📄 声明
