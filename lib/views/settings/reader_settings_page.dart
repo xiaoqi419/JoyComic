@@ -2,12 +2,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 
 import '../../foundation/reader_config.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_typography.dart';
 import '../reader/state/read_mode.dart';
 
 class ReaderSettingsPage extends StatefulWidget {
@@ -181,28 +183,32 @@ class _Group extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
+            AppSpacing.md + 4,
             AppSpacing.lg,
             AppSpacing.md,
             AppSpacing.xs,
           ),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: context.tertiaryTextColor,
+          child: Text(title, style: AppTypography.eyebrow(context)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Material(
+            color: context.surfaceColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.brCard,
+              side: BorderSide(color: context.hairlineBorderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  children[i],
+                  if (i != children.length - 1)
+                    Divider(height: 1, indent: 16, color: context.dividerColor),
+                ],
+              ],
             ),
           ),
-        ),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          decoration: BoxDecoration(
-            color: context.surfaceColor,
-            borderRadius: AppRadius.brLg,
-            border: Border.all(color: context.borderColor),
-          ),
-          child: Column(children: children),
         ),
       ],
     );
@@ -227,7 +233,10 @@ class _RadioRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
@@ -297,19 +306,34 @@ class _SwitchRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: context.colorScheme.primary),
-          const SizedBox(width: AppSpacing.md),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: context.colorScheme.primaryContainer,
+              borderRadius: AppRadius.brSm,
+            ),
+            child: Icon(icon, size: 18, color: context.colorScheme.primary),
+          ),
+          const SizedBox(width: AppSpacing.sm + 2),
           Expanded(
             child: Text(
               title,
-              style: TextStyle(fontSize: 15, color: context.primaryTextColor),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: context.primaryTextColor,
+              ),
             ),
           ),
           Switch.adaptive(
             key: switchKey,
             value: value,
             activeTrackColor: context.colorScheme.primary,
-            onChanged: onChanged,
+            onChanged: (next) {
+              HapticFeedback.selectionClick();
+              onChanged(next);
+            },
           ),
         ],
       ),
@@ -358,7 +382,10 @@ class _SegmentRow extends StatelessWidget {
                 for (var i = 0; i < options.length; i++)
                   InkWell(
                     key: Key('$keyPrefix-${options[i]}'),
-                    onTap: () => onChanged(i),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onChanged(i);
+                    },
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       key: Key('$keyPrefix-container-${options[i]}'),

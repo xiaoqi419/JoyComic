@@ -16,7 +16,14 @@ abstract interface class WebDavSecureStore {
 }
 
 class FlutterWebDavSecureStore implements WebDavSecureStore {
-  const FlutterWebDavSecureStore([this.storage = const FlutterSecureStorage()]);
+  const FlutterWebDavSecureStore([
+    this.storage = const FlutterSecureStorage(
+      aOptions: AndroidOptions(
+        encryptedSharedPreferences: true,
+        resetOnError: true,
+      ),
+    ),
+  ]);
 
   final FlutterSecureStorage storage;
 

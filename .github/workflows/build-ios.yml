@@ -6,13 +6,16 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-ipa:
     name: Build Unsigned IPA
     runs-on: macos-26-intel
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -108,8 +111,20 @@ jobs:
           ls -lh joycomic-unsigned.ipa
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: joycomic-unsigned-ipa
           path: release-ipa/joycomic-unsigned.ipa
           if-no-files-found: error
+
+      - name: Attach IPA to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-ipa/joycomic-unsigned.ipa --clobber
+          else
+            gh release create "$TAG" release-ipa/joycomic-unsigned.ipa --title "JoyComic $TAG" --generate-notes
+          fi

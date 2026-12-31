@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
@@ -11,6 +12,7 @@ import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme_context.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/widgets/tactile_press.dart';
 import '../common/widgets/comic_cover.dart';
 import '../common/widgets/empty_state.dart';
 
@@ -61,6 +63,7 @@ class _ImageFavoritesPageState extends State<ImageFavoritesPage> {
   }
 
   void _remove(ImageFavoriteRecord item) {
+    HapticFeedback.selectionClick();
     if (item.id > 0) {
       _helper.removeById(item.id);
     } else {
@@ -72,6 +75,28 @@ class _ImageFavoritesPageState extends State<ImageFavoritesPage> {
       );
     }
     _reload();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已移除第 ${item.pageIndex + 1} 页单图收藏'),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              _helper.add(
+                sourceKey: item.sourceKey,
+                comicId: item.comicId,
+                comicTitle: item.comicTitle,
+                epId: item.epId,
+                pageIndex: item.pageIndex,
+                imageUrl: item.imageUrl,
+              );
+              _reload();
+            },
+          ),
+        ),
+      );
   }
 
   @override
@@ -110,14 +135,15 @@ class _ImageFavoritesPageState extends State<ImageFavoritesPage> {
                   item.comicId,
                   item.epId,
                 );
-                return Container(
-                  decoration: BoxDecoration(
-                    color: context.surfaceColor,
-                    borderRadius: AppRadius.brLg,
-                    border: Border.all(color: context.hairlineBorderColor),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
+                return TactilePress(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: context.surfaceColor,
+                      borderRadius: AppRadius.brCard,
+                      border: Border.all(color: context.hairlineBorderColor),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
                     onTap: () => context.push(
                       '/detail/${item.sourceKey}/${Uri.encodeComponent(item.comicId)}',
                     ),
@@ -189,6 +215,7 @@ class _ImageFavoritesPageState extends State<ImageFavoritesPage> {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 );
               },

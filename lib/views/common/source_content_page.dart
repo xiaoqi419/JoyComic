@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:joycomic/theme/app_theme_context.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,6 +12,8 @@ import '../../comic_source/comic_source.dart';
 import '../../foundation/log.dart';
 import '../../foundation/source_session_notifier.dart';
 import '../../network/base_comic.dart';
+import '../../theme/app_safe_area.dart';
+import '../../theme/app_spacing.dart';
 import 'source_content_models.dart' as models;
 import 'widgets/comic_grid.dart';
 import 'widgets/empty_state.dart';
@@ -276,7 +279,10 @@ class _SourceContentPageState extends State<SourceContentPage> {
                         key: ValueKey('source-content-sort-${option.key}'),
                         label: Text(option.title),
                         selected: option.key == _selectedSort,
-                        onSelected: (_) => _selectSort(option.key),
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          _selectSort(option.key);
+                        },
                       ),
                     ),
                 ],
@@ -320,6 +326,8 @@ class _SourceContentPageState extends State<SourceContentPage> {
           sourceKey: widget.sourceKey,
         ),
     ];
+    final hasFooter =
+        _initialError != null || _loadMoreError != null || _reachedEnd;
     return Column(
       children: [
         Expanded(
@@ -330,6 +338,12 @@ class _SourceContentPageState extends State<SourceContentPage> {
             onLoadMore: _loadMore,
             hasMore: !_reachedEnd && _loadMoreError == null,
             coverHeadersBuilder: _coverHeaders,
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              hasFooter ? AppSpacing.sm : bottomContentInset(context),
+            ),
             onItemTap: (item) => context.push(_detailLocation(item.id)),
           ),
         ),

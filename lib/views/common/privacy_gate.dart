@@ -4,6 +4,7 @@ library;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../foundation/app_data.dart';
 import '../../theme/app_radius.dart';
@@ -92,12 +93,14 @@ class _PrivacyGateState extends State<PrivacyGate> with WidgetsBindingObserver {
       return;
     }
     if (AppData.instance.verifyAppLockPin(pin)) {
+      HapticFeedback.selectionClick();
       setState(() {
         _locked = false;
         _errorText = null;
         _pinController.clear();
       });
     } else {
+      HapticFeedback.heavyImpact();
       setState(() {
         _errorText = '密码错误，请重试';
         _pinController.clear();
@@ -107,9 +110,11 @@ class _PrivacyGateState extends State<PrivacyGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
+    return PopScope(
+      canPop: !_locked,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
         widget.child,
         if (_obscured && !_locked)
           Positioned.fill(
@@ -211,7 +216,8 @@ class _PrivacyGateState extends State<PrivacyGate> with WidgetsBindingObserver {
               ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }

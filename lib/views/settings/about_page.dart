@@ -11,6 +11,7 @@ import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 
 const String joyComicGithubUrl = 'https://github.com/xiaoqi419/JoyComic';
+const String joyComicWebsiteUrl = 'https://joycomic.ojason.top';
 
 class AboutPage extends StatefulWidget {
   const AboutPage({
@@ -127,7 +128,7 @@ class _AboutContent extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           AppSpacing.md,
-          AppSpacing.lg,
+          AppSpacing.md,
           AppSpacing.md,
           bottomContentInset(context),
         ),
@@ -138,15 +139,22 @@ class _AboutContent extends StatelessWidget {
                 Container(
                   width: 84,
                   height: 84,
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(22),
                     border: Border.all(color: scheme.outlineVariant),
                   ),
-                  child: Icon(
-                    Icons.menu_book_rounded,
-                    size: 42,
-                    color: scheme.onPrimaryContainer,
+                  child: Image.asset(
+                    'assets/app.jpg',
+                    width: 84,
+                    height: 84,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Icon(
+                      Icons.menu_book_rounded,
+                      size: 42,
+                      color: scheme.onPrimaryContainer,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -161,12 +169,15 @@ class _AboutContent extends StatelessWidget {
                   loading ? '正在读取版本…' : info.versionLabel,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           _SectionCard(
             title: '用途与免责声明',
             child: Text(
@@ -182,6 +193,28 @@ class _AboutContent extends StatelessWidget {
             child: Column(
               children: [
                 ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.language_rounded, color: scheme.primary),
+                  title: const Text('官方网站'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'joycomic.ojason.top',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.open_in_new_rounded, size: 18),
+                    ],
+                  ),
+                  onTap: () => launchUrl(Uri.parse(joyComicWebsiteUrl)),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.code_rounded, color: scheme.primary),
                   title: const Text('GitHub 项目主页'),
@@ -190,6 +223,7 @@ class _AboutContent extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.menu_book_rounded, color: scheme.primary),
                   title: const Text('查看开源许可'),
@@ -202,6 +236,7 @@ class _AboutContent extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.article_outlined, color: scheme.primary),
                   title: const Text('诊断日志'),
@@ -210,6 +245,7 @@ class _AboutContent extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(
                     Icons.system_update_rounded,

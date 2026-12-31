@@ -11,6 +11,8 @@ import '../../theme/app_spacing.dart';
 import '../../theme/app_safe_area.dart';
 import '../common/source_content_models.dart';
 import '../common/widgets/comic_grid.dart';
+import '../common/widgets/empty_state.dart';
+import '../common/widgets/loading_grid.dart';
 import '../common/widgets/source_login_prompt.dart';
 import '../detail/detail_navigation.dart';
 
@@ -218,7 +220,14 @@ class _RankingPageState extends State<RankingPage>
 
   Widget _buildTab(int index) {
     if (_loading[index] == true && _data[index] == null) {
-      return const Center(child: CircularProgressIndicator());
+      return LoadingGrid(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          bottomContentInset(context),
+        ),
+      );
     }
     final data = _data[index] ?? const _TabData();
     return Column(
@@ -248,7 +257,13 @@ class _RankingPageState extends State<RankingPage>
           ),
         Expanded(
           child: data.items.isEmpty
-              ? const Center(child: Text('暂无排行内容'))
+              ? EmptyState(
+                  icon: Icons.leaderboard_outlined,
+                  title: '暂无排行内容',
+                  subtitle: '下拉刷新或切换其他榜单看看',
+                  actionLabel: '刷新',
+                  onAction: () => _loadTab(index, force: true),
+                )
               : ComicGrid(
                   items: data.items,
                   onRefresh: () => _loadTab(index, force: true),

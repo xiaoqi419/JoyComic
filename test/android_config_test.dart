@@ -88,7 +88,7 @@ void main() {
       expect(workflow, contains('runs-on: ubuntu-latest'));
       expect(workflow, contains('flutter build apk --release --split-per-abi'));
       expect(workflow, contains('app-arm64-v8a-release.apk'));
-      expect(workflow, contains('actions/upload-artifact@v4'));
+      expect(workflow, contains('actions/upload-artifact@v7'));
     });
   });
 }

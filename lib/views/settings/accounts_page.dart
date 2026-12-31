@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../comic_source/comic_source.dart';
@@ -11,6 +12,7 @@ import '../../theme/app_safe_area.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme_context.dart';
 import '../../theme/app_typography.dart';
+import '../../theme/widgets/tactile_press.dart';
 import '../common/source_account_profile.dart';
 import '../common/source_account_sheet.dart';
 import '../common/widgets/empty_state.dart';
@@ -127,17 +129,18 @@ class _AccountSourceTile extends StatelessWidget {
         ? profile.settingsStatus
         : '点击登录同步收藏与云端进度';
 
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: context.surfaceColor,
-        borderRadius: AppRadius.brLg,
-        border: Border.all(color: context.hairlineBorderColor),
-      ),
-      child: Row(
+    return TactilePress(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: context.surfaceColor,
+          borderRadius: AppRadius.brCard,
+          border: Border.all(color: context.hairlineBorderColor),
+        ),
+        child: Row(
         children: [
           Container(
             width: 40,
@@ -214,15 +217,26 @@ class _AccountSourceTile extends StatelessWidget {
             )
           else if (profile.isLoggedIn)
             OutlinedButton(
-              onPressed: onTap,
+              onPressed: onTap == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onTap!();
+                    },
               child: const Text('管理'),
             )
           else
             FilledButton(
-              onPressed: onTap,
+              onPressed: onTap == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onTap!();
+                    },
               child: const Text('去登录'),
             ),
         ],
+      ),
       ),
     );
   }
