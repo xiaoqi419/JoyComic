@@ -33,6 +33,8 @@ void main() {
       );
       expect(geometry.coverBottom, greaterThan(geometry.surfaceTop));
       expect(geometry.coverBottom, lessThanOrEqualTo(geometry.totalHeight));
+      expect(geometry.backdropHeight, greaterThanOrEqualTo(geometry.surfaceTop));
+      expect(geometry.backdropHeight, lessThanOrEqualTo(geometry.totalHeight));
       expect(
         geometry.metadataTop,
         closeTo(geometry.coverBottom + AppSpacing.md, 1.0),

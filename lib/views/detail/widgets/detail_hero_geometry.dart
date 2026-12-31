@@ -116,10 +116,13 @@ class DetailHeroGeometry {
     final metadataTop = coverBottom + sectionSpacing;
 
     // Hero stack ends at the cover bottom — no surfaceExtra dead space.
-    // Backdrop must cover at least up to the surface seam.
-    final backdropHeight =
-        baseBackdrop < surfaceTop + 24 ? surfaceTop + 24 : baseBackdrop;
+    // Backdrop must cover past the rounded surface seam without ever exceeding
+    // totalHeight, otherwise it bleeds below the hero surface over metadata.
     final totalHeight = coverBottom;
+    final minBackdrop = surfaceTop + 24;
+    final rawBackdrop = baseBackdrop < minBackdrop ? minBackdrop : baseBackdrop;
+    final backdropHeight =
+        rawBackdrop > totalHeight ? totalHeight : rawBackdrop;
 
     return DetailHeroGeometry(
       layoutWidth: layoutWidth,
