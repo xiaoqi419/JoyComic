@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 
 import 'app_theme_context.dart';
 
-const String kFontFamily = 'LXGWWenKai';
-const String kMonoFontFamily = 'LXGWWenKaiMono';
+const String? kFontFamily = null;
+const String? kMonoFontFamily = null;
 
 class AppTypography {
   AppTypography._();

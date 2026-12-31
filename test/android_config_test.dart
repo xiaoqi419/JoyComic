@@ -27,6 +27,40 @@ void main() {
       expect(manifest, contains('android:allowBackup="false"'));
       expect(manifest, contains('android:enableOnBackInvokedCallback="true"'));
       expect(manifest, contains('android:scheme="https"'));
+      expect(
+        manifest,
+        contains('io.flutter.embedding.android.EnableImpeller'),
+      );
+    });
+
+    test('bundled font files are not truncated SFNT binaries', () {
+      final fontDir = Directory('assets/fonts');
+      if (!fontDir.existsSync()) return;
+      for (final entity in fontDir.listSync().whereType<File>()) {
+        final lower = entity.path.toLowerCase();
+        if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) continue;
+        final bytes = entity.readAsBytesSync();
+        expect(bytes.length, greaterThan(12), reason: entity.path);
+        final numTables = (bytes[4] << 8) | bytes[5];
+        for (var i = 0; i < numTables; i++) {
+          final off = 12 + i * 16;
+          final tableOffset =
+              (bytes[off + 8] << 24) |
+              (bytes[off + 9] << 16) |
+              (bytes[off + 10] << 8) |
+              bytes[off + 11];
+          final tableLen =
+              (bytes[off + 12] << 24) |
+              (bytes[off + 13] << 16) |
+              (bytes[off + 14] << 8) |
+              bytes[off + 15];
+          expect(
+            tableOffset + tableLen,
+            lessThanOrEqualTo(bytes.length),
+            reason: 'Truncated font table in ${entity.path}',
+          );
+        }
+      }
     });
 
     test('MainActivity enables edge-to-edge and high refresh rate', () {
